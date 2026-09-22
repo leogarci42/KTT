@@ -15,7 +15,7 @@ Main features
 * Support for multiple compute APIs, switching between CUDA, OpenCL, Vulkan and C++ requires only minor changes in C++ code (e.g., changing the kernel source file), no library recompilation is needed.
 * Public API available in C++ (native) and Python (bindings), tuning configuration can be loaded from JSON, allowing interoperability with other autotuning frameworks (so far [Kernel Tuner](https://github.com/KernelTuner/kernel_tuner)).
 * Advanced profile-based searcher, laveraging hardware performance counters and machine learning to navigate tuning spaces quickly.
-* Mearuring energy consumption with CUDA devices.
+* Measuring energy consumption with Nvidia, AMD and Intel devices.
 * Many customization options, including support for kernel arguments with user-defined data types, ability to change kernel compiler flags and more.
 
 Getting started
@@ -84,7 +84,7 @@ systems are Linux and Windows.
     - `--outdir=path` Specifies custom build directory. The default build directory is `Build`.
     - `--platform=vendor` Specifies SDK used for building KTT. May be useful when multiple SDKs are installed.
     - `--profiling=library` Enables compilation of kernel profiling functionality using the specified library.
-    - `--power-usage` Enables compilation of device power usage collection functionality. This feature is currently supported only on Nvidia platform.
+    - `--power-usage` Enables compilation of device power usage collection functionality. This feature is currently supported on Nvidia (NVML), AMD (AMD-SMI) and Intel (Level Zero Sysman) platforms. Power measurement is optional at runtime: if the backend cannot initialize, tuning continues without power data.
     - `--power-usage-mintime=time` Sets how long is the kernel repeated to obtain reliable power measurement, in miliseconds. THIS IS AN EXPERIMENTAL FEATURE, enforcing repeating the kernel without cleaning or changing input/output.
     - `--vulkan` Enables compilation of experimental Vulkan backend.
     - `--cpp` Enables compilation of C++ backend for CPU execution.

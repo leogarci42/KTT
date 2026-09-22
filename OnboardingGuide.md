@@ -663,7 +663,7 @@ configuration is executed multiple times for at least the specified minimum meas
 collected samples using the specified method (minimum, median or average). This provides more stable and reliable timing data for configuration
 comparison.
 
-When KTT is built with power measurement support (`--power-usage` build option, CUDA with NVML only), precise measurement additionally collects
+When KTT is built with power measurement support (`--power-usage` build option, NVML for CUDA, AMD-SMI for AMD OpenCL and Level Zero Sysman for Intel OpenCL), precise measurement additionally collects
 power readings and continues measuring until the readings stabilize within the specified tolerance or the maximum measurement time is exceeded.
 
 ```cpp

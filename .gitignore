@@ -4,4 +4,6 @@ Build/*
 premake5.exe
 premake5
 *.swp
-
+shell.nix
+__pycache__/
+*.pyc
