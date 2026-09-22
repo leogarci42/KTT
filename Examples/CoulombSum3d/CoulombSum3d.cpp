@@ -29,8 +29,15 @@ const bool rapidTest = false;
 // Toggle kernel profiling.
 const bool useProfiling = false;
 
-// Toggle robust power measurement.
-const bool useRobustPowerMeasurement = false;
+// Toggle robust power measurement (precise repeats until power stabilizes).
+const bool useRobustPowerMeasurement = true;
+
+// Toggle weighted energy/performance objective (Phase 2+ example). Disabled by
+// default: it requires power/energy data, which is only available on builds
+// with power measurement support and GPUs exposing it.
+const bool useEnergyObjective = false;
+const double energyObjectivePerformanceWeight = 0.5;
+const double energyObjectiveEnergyWeight = 0.5;
 
 // Toggle usage of profile-based searcher
 const bool useProfileSearcher = false;
@@ -256,12 +263,45 @@ int main(int argc, char** argv)
         preciseParams = ktt::PreciseMeasurementParameters(2000, 20000, 0.005, ktt::DurationCalculationMethod::Minimum);
     }
 
+    if constexpr (useEnergyObjective)
+    {
+        const auto baseline = tuner.TuneIteration(kernel, std::vector<ktt::BufferOutputDescriptor>{}, false, preciseParams);
+        tuner.ClearConfigurationData(kernel);
+
+        if (!baseline.IsValid() || baseline.GetResults().empty())
+        {
+            std::cerr << "Energy objective baseline measurement failed\n";
+            return 1;
+        }
+
+        double referenceEnergy = 0.0;
+
+        for (const auto& computation : baseline.GetResults())
+        {
+            if (!computation.HasEnergyData() && !computation.HasPowerData())
+            {
+                std::cerr << "Energy objective baseline is missing power/energy data\n";
+                return 1;
+            }
+
+            referenceEnergy += computation.GetEnergyConsumption();
+        }
+
+        const double referenceDuration = static_cast<double>(baseline.GetTotalDuration());
+        tuner.SetPerformanceEnergyWeights(kernel, energyObjectivePerformanceWeight, energyObjectiveEnergyWeight,
+            referenceDuration, referenceEnergy);
+        std::cout << "Using WeightedEnergyPerformance objective with refs duration=" << referenceDuration
+                  << " ns energy=" << referenceEnergy << " J and weights perf=" << energyObjectivePerformanceWeight
+                  << " energy=" << energyObjectiveEnergyWeight << std::endl;
+    }
+
     const auto results = tuner.Tune(kernel, std::make_unique<ktt::FailureFraction>(0.1, 10) /*std::make_unique<ktt::ConfigurationCount>(2)*/, preciseParams);
     tuner.SaveResults(results, "CoulombSumOutput", ktt::OutputFormat::JSON);
     tuner.SaveResults(results, "CoulombSumOutput_T4", ktt::OutputFormat::JSON_T4);
     tuner.SaveResults(results, "CoulombSumOutput", ktt::OutputFormat::XML);
 
     double bestDuration = std::numeric_limits<double>::max();
+    double bestScore = std::numeric_limits<double>::max();
     std::string bestConfig;
     const ktt::KernelResult* bestResult = nullptr;
     for (const auto& result : results)
@@ -270,13 +310,30 @@ int main(int argc, char** argv)
         std::string config = result.GetConfiguration().GetString();
 
         std::cout << "Configuration: " << config
-                  << " -> Duration: " << duration << " ns"
-                  << " -> Status: " << (result.GetStatus() == ktt::ResultStatus::Ok ? "OK" : "FAILED")
+                  << " -> Duration: " << duration << " ns";
+
+        if (result.HasObjectiveMetadata())
+        {
+            std::cout << " -> Objective[" << result.GetObjectiveMetadata().name << "]: "
+                      << result.GetObjectiveMetadata().score;
+        }
+
+        std::cout << " -> Status: " << (result.GetStatus() == ktt::ResultStatus::Ok ? "OK" : "FAILED")
                   << std::endl;
 
-        if (result.GetStatus() == ktt::ResultStatus::Ok && duration < bestDuration)
+        if (result.GetStatus() != ktt::ResultStatus::Ok)
+        {
+            continue;
+        }
+
+        const bool better = result.HasObjectiveMetadata()
+            ? result.GetObjectiveMetadata().score < bestScore
+            : duration < bestDuration;
+
+        if (better)
         {
             bestDuration = duration;
+            bestScore = result.HasObjectiveMetadata() ? result.GetObjectiveMetadata().score : duration;
             bestConfig = config;
             bestResult = &result;
         }
@@ -284,7 +341,12 @@ int main(int argc, char** argv)
 
     if (!results.empty())
     {
-        std::cout << "\nBest configuration: " << bestConfig << " with duration " << bestDuration << " ns (" << 1000.0*(double)atoms*(double)gridSize*(double)gridSize*(double)gridSize/bestDuration << "mevals/s)" << std::endl;
+        std::cout << "\nBest configuration: " << bestConfig << " with duration " << bestDuration << " ns (" << 1000.0*(double)atoms*(double)gridSize*(double)gridSize*(double)gridSize/bestDuration << "mevals/s)";
+        if (bestResult != nullptr && bestResult->HasObjectiveMetadata())
+        {
+            std::cout << ", objective score " << bestResult->GetObjectiveMetadata().score;
+        }
+        std::cout << std::endl;
     }
 
     if (separateCompilerTuning && bestResult != nullptr)

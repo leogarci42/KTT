@@ -30,7 +30,7 @@ int main(int argc, char** argv)
         }
     }
 
-    const size_t numberOfElements = 1024 * 1024;
+    const size_t numberOfElements = 64 * 1024 * 1024;
     const ktt::DimensionVector gridDimensions(numberOfElements);
     // Block size is initialized to one in this case, it will be controlled with tuning parameter which is added later.
     const ktt::DimensionVector blockDimensions;
@@ -96,7 +96,11 @@ int main(int argc, char** argv)
 
     // Perform tuning for the specified kernel. This generates multiple versions of the kernel based on provided tuning parameters
     // and their values. In this case, 4 different versions of kernel will be run.
-    const std::vector<ktt::KernelResult> results = tuner.Tune(kernel);
+    // Precise measurement repeats each configuration until power readings stabilize
+    // (NVML sampling is ~10ms, so single 15-25ms launches are still noisy).
+    // Defaults: min 2000ms, max 20000ms, 0.5% power stability.
+    const ktt::PreciseMeasurementParameters preciseParams;
+    const std::vector<ktt::KernelResult> results = tuner.Tune(kernel, nullptr, preciseParams);
 
     // Save tuning results to JSON file.
     tuner.SaveResults(results, "TuningOutput", ktt::OutputFormat::JSON);

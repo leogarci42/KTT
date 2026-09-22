@@ -1,5 +1,6 @@
 #include <catch.hpp>
 
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,7 +13,15 @@
 #include <Api/Output/KernelResult.h>
 #include <Api/Configuration/DimensionVector.h>
 #include <Api/Configuration/KernelConfiguration.h>
+#include <Api/Searcher/DeterministicSearcher.h>
+#include <Api/Searcher/McmcSearcher.h>
+#include <Kernel/Kernel.h>
+#include <Kernel/KernelManager.h>
+#include <Kernel/KernelParameter.h>
+#include <KernelArgument/KernelArgumentManager.h>
+#include <Output/JsonConverters.h>
 #include <Tuner.h>
+#include <TuningRunner/ConfigurationData.h>
 
 namespace
 {
@@ -41,6 +50,50 @@ ktt::KernelResult MakeResultWithPower(const ktt::Nanoseconds duration, const uin
 
     ktt::KernelConfiguration configuration;
     return ktt::KernelResult("kernel", configuration, {computation}, "timestamp");
+}
+
+// Owns a kernel with a single tuning parameter "p" taking values 0 and 1,
+// so results can be tied to explored configurations without any device.
+// A real definition is required: Kernel rejects definition-less kernels.
+struct SingleParameterKernelFixture
+{
+    ktt::KernelArgumentManager argumentManager;
+    ktt::KernelManager manager;
+    ktt::KernelDefinitionId definition;
+    ktt::KernelId kernelId;
+
+    SingleParameterKernelFixture() :
+        manager(argumentManager)
+    {
+        definition = manager.AddKernelDefinition("vectorAddition", "kernel source",
+            ktt::DimensionVector(1024), ktt::DimensionVector(32));
+        kernelId = manager.CreateKernel("kernel", {definition});
+        manager.AddParameter(kernelId, "p",
+            std::vector<ktt::ParameterValue>{uint64_t(0), uint64_t(1)}, "", false);
+    }
+
+    const ktt::Kernel& GetKernel() const
+    {
+        return manager.GetKernel(kernelId);
+    }
+};
+
+ktt::KernelConfiguration ConfigFor(const uint64_t value)
+{
+    return ktt::KernelConfiguration(
+        {ktt::ParameterPair("p", ktt::ParameterValue(value))});
+}
+
+// Builds a valid kernel result tied to parameter value, with the given total
+// duration (ns) and energy (J).
+ktt::KernelResult MakeConfiguredResult(const uint64_t value, const ktt::Nanoseconds duration, const double energyJoules)
+{
+    ktt::ComputationResult computation("vectorAddition");
+    computation.SetDurationData(duration, 0, 0);
+    computation.SetSizeData(ktt::DimensionVector(1024), ktt::DimensionVector(32));
+    computation.SetEnergyConsumption(energyJoules);
+
+    return ktt::KernelResult("kernel", ConfigFor(value), {computation}, "timestamp");
 }
 
 } // namespace
@@ -115,6 +168,48 @@ TEST_CASE("Weighted energy-performance objective scores results", "[Objective]")
     }
 }
 
+namespace
+{
+
+// Records the objective value forwarded by the 1-arg searcher overload.
+class ObjectiveRecordingSearcher : public ktt::McmcSearcher
+{
+public:
+    using ktt::McmcSearcher::CalculateNextConfiguration;
+    mutable double seenObjectiveValue = 0.0;
+
+    bool CalculateNextConfiguration(const ktt::KernelResult& previousResult, double objectiveValue) override
+    {
+        seenObjectiveValue = objectiveValue;
+        return false;
+    }
+};
+
+} // namespace
+
+TEST_CASE("Single-argument searcher fallback scores invalid results as infinity", "[Objective]")
+{
+    ObjectiveRecordingSearcher searcher;
+
+    SECTION("Invalid result forwards infinity, matching the 2-arg contract")
+    {
+        const ktt::KernelResult invalid;
+        REQUIRE(!invalid.IsValid());
+
+        searcher.CalculateNextConfiguration(invalid);
+        REQUIRE(searcher.seenObjectiveValue == std::numeric_limits<double>::infinity());
+    }
+
+    SECTION("Valid result forwards its total duration")
+    {
+        const auto result = MakeResultWithEnergy(1234, 1.0);
+        REQUIRE(result.IsValid());
+
+        searcher.CalculateNextConfiguration(result);
+        REQUIRE(searcher.seenObjectiveValue == Approx(1234.0));
+    }
+}
+
 TEST_CASE("Duration objective and objective factory", "[Objective]")
 {
     SECTION("Duration objective evaluates to total duration")
@@ -140,6 +235,162 @@ TEST_CASE("Duration objective and objective factory", "[Objective]")
         weightedSpec.referenceDuration = 1000.0;
         weightedSpec.referenceEnergy = 1.0;
         REQUIRE(CreateObjective(weightedSpec)->GetName() == "WeightedEnergyPerformance");
+    }
+}
+
+TEST_CASE("Endpoint weights rank like their pure metric", "[Objective]")
+{
+    // Slower but cooler versus faster but hotter.
+    const auto cool = MakeResultWithEnergy(800, 0.5);
+    const auto fast = MakeResultWithEnergy(500, 2.0);
+
+    SECTION("Performance-only weights match duration ranking")
+    {
+        ktt::WeightedEnergyPerformanceObjective performanceOnly(1.0, 0.0, 1000.0, 1.0);
+        ktt::DurationObjective duration;
+
+        REQUIRE(performanceOnly.Evaluate(fast) < performanceOnly.Evaluate(cool));
+        REQUIRE(duration.Evaluate(fast) < duration.Evaluate(cool));
+    }
+
+    SECTION("Energy-only weights select the lowest-energy configuration")
+    {
+        ktt::WeightedEnergyPerformanceObjective energyOnly(0.0, 1.0, 1000.0, 1.0);
+
+        REQUIRE(energyOnly.Evaluate(cool) < energyOnly.Evaluate(fast));
+    }
+}
+
+TEST_CASE("Best-configuration selection through ConfigurationData", "[Objective]")
+{
+    SECTION("Duration objective selects the fastest configuration")
+    {
+        ktt::DeterministicSearcher searcher;
+        SingleParameterKernelFixture fixture;
+        const ktt::Kernel& kernel = fixture.GetKernel();
+        ktt::DurationObjective objective;
+        ktt::ConfigurationData data(searcher, kernel, objective);
+
+        auto slow = MakeConfiguredResult(0, 800, 0.5);
+        auto fast = MakeConfiguredResult(1, 500, 2.0);
+        data.CalculateNextConfiguration(slow);
+        data.CalculateNextConfiguration(fast);
+
+        REQUIRE(data.HasBestConfiguration());
+        REQUIRE(data.GetBestConfiguration().GetString() == ConfigFor(1).GetString());
+        REQUIRE(data.GetBestObjectiveValue() == Approx(500.0));
+    }
+
+    SECTION("Energy-only objective selects the coolest configuration")
+    {
+        ktt::DeterministicSearcher searcher;
+        SingleParameterKernelFixture fixture;
+        const ktt::Kernel& kernel = fixture.GetKernel();
+        ktt::WeightedEnergyPerformanceObjective objective(0.0, 1.0, 1000.0, 1.0);
+        ktt::ConfigurationData data(searcher, kernel, objective);
+
+        auto slow = MakeConfiguredResult(0, 800, 0.5);
+        auto fast = MakeConfiguredResult(1, 500, 2.0);
+        data.CalculateNextConfiguration(slow);
+        data.CalculateNextConfiguration(fast);
+
+        REQUIRE(data.HasBestConfiguration());
+        REQUIRE(data.GetBestConfiguration().GetString() == ConfigFor(0).GetString());
+    }
+
+    SECTION("Invalid results never become best")
+    {
+        ktt::DeterministicSearcher searcher;
+        SingleParameterKernelFixture fixture;
+        const ktt::Kernel& kernel = fixture.GetKernel();
+        ktt::DurationObjective objective;
+        ktt::ConfigurationData data(searcher, kernel, objective);
+
+        auto broken = MakeConfiguredResult(0, 100, 0.1);
+        broken.SetStatus(ktt::ResultStatus::ComputationFailed);
+        data.CalculateNextConfiguration(broken);
+
+        REQUIRE(!data.HasBestConfiguration());
+
+        auto valid = MakeConfiguredResult(1, 500, 2.0);
+        data.CalculateNextConfiguration(valid);
+
+        REQUIRE(data.HasBestConfiguration());
+        REQUIRE(data.GetBestConfiguration().GetString() == ConfigFor(1).GetString());
+    }
+
+    SECTION("Ties keep the first best configuration")
+    {
+        ktt::DeterministicSearcher searcher;
+        SingleParameterKernelFixture fixture;
+        const ktt::Kernel& kernel = fixture.GetKernel();
+        ktt::DurationObjective objective;
+        ktt::ConfigurationData data(searcher, kernel, objective);
+
+        auto first = MakeConfiguredResult(0, 500, 1.0);
+        auto second = MakeConfiguredResult(1, 500, 1.0);
+        data.CalculateNextConfiguration(first);
+        data.CalculateNextConfiguration(second);
+
+        REQUIRE(data.HasBestConfiguration());
+        REQUIRE(data.GetBestConfiguration().GetString() == ConfigFor(0).GetString());
+    }
+
+    SECTION("Missing energy data fails closed")
+    {
+        ktt::DeterministicSearcher searcher;
+        SingleParameterKernelFixture fixture;
+        const ktt::Kernel& kernel = fixture.GetKernel();
+        ktt::WeightedEnergyPerformanceObjective objective(0.5, 0.5, 1000.0, 1.0);
+        ktt::ConfigurationData data(searcher, kernel, objective);
+
+        ktt::ComputationResult bare("vectorAddition");
+        bare.SetDurationData(500, 0, 0);
+        ktt::KernelResult noEnergy("kernel", ConfigFor(0), {bare}, "timestamp");
+
+        REQUIRE_THROWS_AS(data.CalculateNextConfiguration(noEnergy), ktt::KttException);
+        REQUIRE(!data.HasBestConfiguration());
+    }
+}
+
+TEST_CASE("Objective metadata survives JSON round trip", "[Objective]")
+{
+    ktt::WeightedEnergyPerformanceObjective objective(0.5, 0.5, 1000.0, 2.0);
+    ktt::ComputationResult computation("vectorAddition");
+    computation.SetDurationData(500, 0, 0);
+    computation.SetSizeData(ktt::DimensionVector(1024), ktt::DimensionVector(32));
+    computation.SetEnergyConsumption(1.0);
+    computation.SetPowerUsage(2000);
+    ktt::KernelResult result("kernel", ktt::KernelConfiguration(), {computation}, "timestamp");
+    result.SetObjectiveMetadata(objective.CreateMetadata(objective.Evaluate(result)));
+
+    SECTION("Energy, power and metadata are preserved")
+    {
+        const nlohmann::json serialized = result;
+        const ktt::KernelResult restored = serialized.get<ktt::KernelResult>();
+
+        REQUIRE(restored.IsValid());
+        REQUIRE(restored.GetTotalDuration() == Approx(result.GetTotalDuration()));
+        REQUIRE(restored.GetResults().front().GetEnergyConsumption() == Approx(1.0));
+        REQUIRE(restored.GetResults().front().GetPowerUsage() == 2000);
+        REQUIRE(restored.HasObjectiveMetadata());
+        REQUIRE(restored.GetObjectiveMetadata().name == "WeightedEnergyPerformance");
+        REQUIRE(restored.GetObjectiveMetadata().score == Approx(0.5));
+        REQUIRE(restored.GetObjectiveMetadata().performanceWeight.value() == Approx(0.5));
+        REQUIRE(restored.GetObjectiveMetadata().energyWeight.value() == Approx(0.5));
+        REQUIRE(restored.GetObjectiveMetadata().referenceDuration.value() == Approx(1000.0));
+        REQUIRE(restored.GetObjectiveMetadata().referenceEnergy.value() == Approx(2.0));
+    }
+
+    SECTION("Legacy files without Objective metadata still load")
+    {
+        nlohmann::json serialized = result;
+        serialized.erase("Objective");
+        const ktt::KernelResult restored = serialized.get<ktt::KernelResult>();
+
+        REQUIRE(restored.IsValid());
+        REQUIRE(!restored.HasObjectiveMetadata());
+        REQUIRE(restored.GetResults().front().GetEnergyConsumption() == Approx(1.0));
     }
 }
 

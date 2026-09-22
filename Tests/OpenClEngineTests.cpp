@@ -14,7 +14,8 @@ TEST_CASE("Working with OpenCL buffer", "OpenClEngine")
         data.push_back(static_cast<float>(i));
     }
 
-    ktt::KernelArgument argument(0, sizeof(float), ktt::ArgumentDataType::Float, ktt::ArgumentMemoryLocation::Device,
+    // Note: argument id is a string; passing integer 0 would build std::string from null.
+    ktt::KernelArgument argument("0", sizeof(float), ktt::ArgumentDataType::Float, ktt::ArgumentMemoryLocation::Device,
         ktt::ArgumentAccessType::ReadOnly, ktt::ArgumentMemoryType::Vector, ktt::ArgumentManagementType::Framework);
     argument.SetOwnedData(data.data(), data.size() * sizeof(float));
 

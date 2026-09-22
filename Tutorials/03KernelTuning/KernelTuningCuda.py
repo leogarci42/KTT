@@ -20,7 +20,7 @@ def main():
         if argc >= 3:
             kernelFile = sys.argv[2]
 
-    numberOfElements = 1024 * 1024
+    numberOfElements = 64 * 1024 * 1024
     gridDimensions = ktt.DimensionVector(numberOfElements)
     # Block size is initialized to one in this case, it will be controlled with tuning parameter which is added later.
     blockDimensions = ktt.DimensionVector()
