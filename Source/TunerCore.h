@@ -10,6 +10,7 @@
 #include <Kernel/KernelManager.h>
 #include <KernelArgument/KernelArgumentManager.h>
 #include <KernelRunner/KernelRunner.h>
+#include <Api/Objective/TuningObjective.h>
 #include <Output/Deserializer/Deserializer.h>
 #include <Output/Serializer/Serializer.h>
 #include <Output/OutputFormat.h>
@@ -98,6 +99,7 @@ public:
     std::vector<KernelResult> SimulateKernelTuning(const KernelId id, const std::vector<KernelResult>& results,
         std::unique_ptr<StopCondition> stopCondition);
     void SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher);
+    void SetTuningObjective(const KernelId id, std::unique_ptr<TuningObjective> objective);
     void InitializeConfigurationData(const KernelId id);
     void ClearConfigurationData(const KernelId id);
     uint64_t GetConfigurationsCount(const KernelId id) const;

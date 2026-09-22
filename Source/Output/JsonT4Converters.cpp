@@ -29,6 +29,9 @@ void to_json(json& j, const as_T4<const KernelConfiguration>& configuration)
             case ParameterValueType::String:
                 j[pair.GetName()] = pair.GetValueString();
                 break;
+            case ParameterValueType::CompilerParameter:
+                j[pair.GetName()] = pair.GetValueString();
+                break;
             default:
                 KttError("Unhandled parameter value type");
         }
@@ -110,6 +113,74 @@ void to_json(json& j, const as_T4<const KernelResult>& result)
     j["measurements"].push_back({{"name","time"}, {"value",time.ConvertFromNanosecondsDouble(result.v.GetTotalDuration())}, {"unit",""}});
 
     const std::vector<ComputationResult>& compResults = result.v.GetResults();
+    if (!compResults.empty())
+    {
+        double totalEnergy = 0.0;
+        bool hasEnergy = true;
+        bool hasPower = false;
+        uint64_t powerSum = 0;
+        size_t powerCount = 0;
+
+        for (const auto& comp : compResults)
+        {
+            if (comp.HasEnergyData() || comp.HasPowerData())
+            {
+                totalEnergy += comp.GetEnergyConsumption();
+            }
+            else
+            {
+                hasEnergy = false;
+            }
+
+            if (comp.HasPowerData())
+            {
+                hasPower = true;
+                powerSum += comp.GetPowerUsage();
+                ++powerCount;
+            }
+        }
+
+        if (hasEnergy)
+        {
+            j["objectives"].push_back("energy");
+            j["measurements"].push_back({{"name","energy"}, {"value",totalEnergy}, {"unit","J"}});
+        }
+
+        if (hasPower && powerCount > 0)
+        {
+            j["objectives"].push_back("power");
+            j["measurements"].push_back({{"name","power"},
+                {"value",static_cast<double>(powerSum) / static_cast<double>(powerCount)}, {"unit","mW"}});
+        }
+    }
+
+    if (result.v.HasObjectiveMetadata())
+    {
+        const auto& objective = result.v.GetObjectiveMetadata();
+        json objectiveJson = {{"Name", objective.name}, {"Score", objective.score}};
+
+        if (objective.performanceWeight.has_value())
+        {
+            objectiveJson["PerformanceWeight"] = objective.performanceWeight.value();
+        }
+
+        if (objective.energyWeight.has_value())
+        {
+            objectiveJson["EnergyWeight"] = objective.energyWeight.value();
+        }
+
+        if (objective.referenceDuration.has_value())
+        {
+            objectiveJson["ReferenceDuration"] = objective.referenceDuration.value();
+        }
+
+        if (objective.referenceEnergy.has_value())
+        {
+            objectiveJson["ReferenceEnergy"] = objective.referenceEnergy.value();
+        }
+
+        j["objective"] = objectiveJson;
+    }
     if (!compResults.empty() && compResults[0].HasProfilingData()) {
         const std::vector<KernelProfilingCounter>& counters = compResults[0].GetProfilingData().GetCounters();
         for (const auto& counter : counters) {
@@ -123,7 +194,6 @@ void to_json(json& j, const as_T4<const KernelResult>& result)
         const KernelCompilationData& compilationData =  compResults[0].GetCompilationData();
         const DimensionVector& globalSize = compResults[0].GetGlobalSize();
         const DimensionVector& localSize = compResults[0].GetLocalSize();
-        json j_compilationData = json::object();
         j["compilation_data"] = {
             {"max_work_group_size", compilationData.m_MaxWorkGroupSize},
             {"local_memory_size", compilationData.m_LocalMemorySize},
@@ -204,11 +274,21 @@ void from_json(const json& j, as_T4<KernelResult>& result)
     computationResult.SetDurationData(durationNs, kernelOverheadNs, compilationOverheadNs, profilingOverheadNs);
     if (j.at("measurements").size() > 1) {
         json j_measurements = j.at("measurements");
-        //remove "time" measurement
         j_measurements.erase(j_measurements.begin());
         std::vector<KernelProfilingCounter> counters;
 
         for (const auto& j_counter : j_measurements) {
+            const std::string name = j_counter.value("name", "");
+            if (name == "energy")
+            {
+                computationResult.SetEnergyConsumption(j_counter.at("value").get<double>());
+                continue;
+            }
+            if (name == "power")
+            {
+                computationResult.SetPowerUsage(static_cast<uint32_t>(j_counter.at("value").get<double>()));
+                continue;
+            }
             KernelProfilingCounter counter;
             auto counterWrapper = as_T4(counter);
             from_json(j_counter, counterWrapper);
@@ -275,6 +355,25 @@ void from_json(const json& j, as_T4<KernelResult>& result)
     auto statusWrapper = as_T4(status);
     from_json(j.at("invalidity"), statusWrapper);
     result.v.SetStatus(status);
+
+    if (j.contains("objective"))
+    {
+        const auto& objectiveJson = j.at("objective");
+        ObjectiveMetadata metadata;
+        objectiveJson.at("Name").get_to(metadata.name);
+        objectiveJson.at("Score").get_to(metadata.score);
+
+        if (objectiveJson.contains("PerformanceWeight"))
+            metadata.performanceWeight = objectiveJson.at("PerformanceWeight").get<double>();
+        if (objectiveJson.contains("EnergyWeight"))
+            metadata.energyWeight = objectiveJson.at("EnergyWeight").get<double>();
+        if (objectiveJson.contains("ReferenceDuration"))
+            metadata.referenceDuration = objectiveJson.at("ReferenceDuration").get<double>();
+        if (objectiveJson.contains("ReferenceEnergy"))
+            metadata.referenceEnergy = objectiveJson.at("ReferenceEnergy").get<double>();
+
+        result.v.SetObjectiveMetadata(metadata);
+    }
 
 }
 

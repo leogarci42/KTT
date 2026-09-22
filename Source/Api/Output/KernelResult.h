@@ -1,12 +1,14 @@
-/** @file ComputationResult.h
+/** @file KernelResult.h
   * Aggregate result data from kernel computation.
   */
 #pragma once
 
+#include <optional>
 #include <vector>
 
 #include <Api/Configuration/KernelConfiguration.h>
 #include <Api/Output/ComputationResult.h>
+#include <Api/Output/ObjectiveMetadata.h>
 #include <Api/Output/ResultStatus.h>
 #include <KttPlatform.h>
 #include <KttTypes.h>
@@ -287,23 +289,41 @@ public:
     bool HasRemainingProfilingRuns() const;
 
     /** @fn void FuseProfilingTimes(const KernelResult& previousResult)
-     * Fuse overhead times collected from multiple profiling executions
-     * @param previousResult result of the previous run
-     * @param first sets whether the first instance of the kernel configuration was computed (we need to fuse overhead time, but do not count it as overhead of profiling).
+      * Fuse overhead times collected from multiple profiling executions
+      * @param previousResult result of the previous run
+      * @param first sets whether the first instance of the kernel configuration was computed (we need to fuse overhead time, but do not count it as overhead of profiling).
       */
     void FuseProfilingTimes(const KernelResult& previousResult, bool first);
 
     /** @fn void CopyProfilingTimes(const KernelResult& originalResult)
-     * Copy overhead times collected from another KernelResult instance
-     * @param originalResult source of overhead times
+      * Copy overhead times collected from another KernelResult instance
+      * @param originalResult source of overhead times
       */
     void CopyProfilingTimes(const KernelResult& originalResult);
 
     /** @fn void TransferPowerData(const KernelResult& previousResult)
-     * Transfer power data collected from previous execution
-     * @param previousResult result of the previous run
+      * Transfer power data collected from previous execution
+      * @param previousResult result of the previous run
       */
     void TransferPowerData(const KernelResult& previousResult);
+
+    /** @fn void SetObjectiveMetadata(const ObjectiveMetadata& metadata)
+      * Attaches the tuning-objective score and parameters used to rank this result.
+      * @param metadata Objective name, score, and optional weight/reference fields.
+      */
+    void SetObjectiveMetadata(const ObjectiveMetadata& metadata);
+
+    /** @fn bool HasObjectiveMetadata() const
+      * Checks whether an objective score was attached to this result.
+      * @return True if objective metadata is present.
+      */
+    bool HasObjectiveMetadata() const;
+
+    /** @fn const ObjectiveMetadata& GetObjectiveMetadata() const
+      * Retrieves objective metadata. Valid only when HasObjectiveMetadata() is true.
+      * @return Objective metadata for this result.
+      */
+    const ObjectiveMetadata& GetObjectiveMetadata() const;
 
 private:
     KernelConfiguration m_Configuration;
@@ -324,6 +344,7 @@ private:
     Nanoseconds m_KernelOverheadFirstPass; //kernel overhead of the first pass (i.e. full compilation and run without profiling)
     Nanoseconds m_ExtraDurationFirstPass; //extra duration of the first pass 
     ResultStatus m_Status;
+    std::optional<ObjectiveMetadata> m_ObjectiveMetadata;
 };
 
 } // namespace ktt

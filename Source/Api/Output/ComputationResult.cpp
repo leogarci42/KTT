@@ -33,6 +33,7 @@ ComputationResult::ComputationResult(const ComputationResult& other) :
     m_ProfilingOverhead(other.m_ProfilingOverhead),
     m_PreciseMeasurementOverhead(other.m_PreciseMeasurementOverhead),
     m_PowerUsage(other.m_PowerUsage),
+    m_EnergyConsumption(other.m_EnergyConsumption),
     m_Temperature(other.m_Temperature),
     m_SMFrequency(other.m_SMFrequency),
     m_MemFrequency(other.m_MemFrequency),
@@ -103,6 +104,11 @@ void ComputationResult::SetProfilingData(std::unique_ptr<KernelProfilingData> da
 void ComputationResult::SetPowerUsage(const uint32_t powerUsage)
 {
     m_PowerUsage = powerUsage;
+}
+
+void ComputationResult::SetEnergyConsumption(const double energy)
+{
+    m_EnergyConsumption = energy;
 }
 
 void ComputationResult::SetTemperature(const double temperature)
@@ -215,6 +221,11 @@ bool ComputationResult::HasPowerData() const
     return m_PowerUsage.has_value();
 }
 
+bool ComputationResult::HasEnergyData() const
+{
+    return m_EnergyConsumption.has_value();
+}
+
 bool ComputationResult::HasTemperatureData() const
 {   
     return m_Temperature.has_value();
@@ -282,6 +293,11 @@ uint32_t ComputationResult::GetMemoryFrequency() const
 
 double ComputationResult::GetEnergyConsumption() const
 {
+    if (HasEnergyData())
+    {
+        return m_EnergyConsumption.value();
+    }
+
     const double powerUsageWatts = static_cast<double>(GetPowerUsage()) / 1'000.0;
     const double durationSeconds = static_cast<double>(GetDuration()) / 1'000'000'000.0;
     return powerUsageWatts * durationSeconds;
@@ -309,14 +325,21 @@ double ComputationResult::GetDurationStdev() const
 
 ComputationResult& ComputationResult::operator=(const ComputationResult& other)
 {
+    if (this == &other)
+    {
+        return *this;
+    }
+
     m_KernelFunction = other.m_KernelFunction;
     m_Duration = other.m_Duration;
     m_Overhead = other.m_Overhead;
+    m_CompilationOverhead = other.m_CompilationOverhead;
     m_ProfilingOverhead = other.m_ProfilingOverhead;
     m_PreciseMeasurementOverhead = other.m_PreciseMeasurementOverhead;
     m_GlobalSize = other.m_GlobalSize;
     m_LocalSize = other.m_LocalSize;
     m_PowerUsage = other.m_PowerUsage;
+    m_EnergyConsumption = other.m_EnergyConsumption;
     m_Temperature = other.m_Temperature;
     m_SMFrequency = other.m_SMFrequency;
     m_MemFrequency = other.m_MemFrequency;
@@ -327,10 +350,18 @@ ComputationResult& ComputationResult::operator=(const ComputationResult& other)
     {
         m_CompilationData = std::make_unique<KernelCompilationData>(*other.m_CompilationData);
     }
+    else
+    {
+        m_CompilationData.reset();
+    }
 
     if (other.HasProfilingData())
     {
         m_ProfilingData = std::make_unique<KernelProfilingData>(*other.m_ProfilingData);
+    }
+    else
+    {
+        m_ProfilingData.reset();
     }
 
     return *this;

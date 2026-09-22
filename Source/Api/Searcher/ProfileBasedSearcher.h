@@ -632,8 +632,9 @@ std::string() +
 "    cc = 0\n" +
 "    multiprocessors = 0\n" +
 "    modelMetadata = 0\n" +
-"    bestDuration = -1\n" +
+"    bestScore = float('inf')\n" +
 "    bestConf = None\n" +
+"    profilingPending = False\n" +
 "    preselectedBatch = []\n" +
 "    tuningParamsNames = []\n" +
 "    currentConfiguration = ktt.KernelConfiguration()\n" +
@@ -654,8 +655,9 @@ std::string() +
 "\n" +
 "        # initialize the batch, make sure it includes unique, i.e. non-repeating configurations\n" +
 "        count = 0\n" +
-"        while count < self.batchSize:\n" +
-"            for i in range (count, self.batchSize) :\n" +
+"        maxBatchSize = min(self.batchSize, self.GetUnexploredConfigurationsCount())\n" +
+"        while count < maxBatchSize:\n" +
+"            for i in range (count, maxBatchSize) :\n" +
 "                self.preselectedBatch.append(self.GetRandomConfiguration())\n" +
 "            self.preselectedBatch = self.GetUniqueConfigurations(self.preselectedBatch)\n" +
 "            count = len(self.preselectedBatch)\n" +
@@ -678,6 +680,15 @@ std::string() +
 "            print(\"[Profile-based searcher debug] Tuning parameters in the search space:\", self.tuningParamsNames)\n" +
 "            print(\"[Profile-based searcher debug] Tuning parameters in the model:\", self.modelMetadata['tp'])\n" +
 "            print(\"[Profile-based searcher debug] Tuning parameters reordering list\", self.tuningParametersReorderingFromSearchSpaceToModel)\n" +
+"\n" +
+"    def OnReset(self):\n" +
+"        self.bestScore = float('inf')\n" +
+"        self.bestConf = None\n" +
+"        self.profilingPending = False\n" +
+"        self.preselectedBatch = []\n" +
+"        self.tuningParamsNames = []\n" +
+"        self.tuningParametersReorderingFromSearchSpaceToModel = 0\n" +
+"        self.currentConfiguration = ktt.KernelConfiguration()\n" +
 "\n" +
 "    def Configure(self, tuner, modelFile, batchSize, neighborSize, randomSize, logLevel):\n" +
 "        self.tuner = tuner\n" +
@@ -725,12 +736,21 @@ std::string() +
 "\n" +
 "# CalculateNextConfiguration\n" +
 "# determines the next configuration that KTT subsequently runs or profiles\n" +
+"# Objective-aware: ranking uses the scalar objective value (lower is better) passed\n" +
+"# from ConfigurationData. The performance model still steers candidate generation,\n" +
+"# but batch best-tracking respects the active tuning objective.\n" +
 "    def CalculateNextConfiguration(self, previousResult):\n" +
-"        if (previousResult.IsValid()) and ((self.bestConf == None) or (previousResult.GetKernelDuration() < self.bestDuration)) :\n" +
-"            self.bestDuration = previousResult.GetKernelDuration()\n" +
+"        fallback = float('inf')\n" +
+"        if previousResult.IsValid():\n" +
+"            fallback = float(previousResult.GetTotalDuration())\n" +
+"        return self.CalculateNextConfigurationWithObjective(previousResult, fallback)\n" +
+"\n" +
+"    def CalculateNextConfigurationWithObjective(self, previousResult, objectiveValue):\n" +
+"        if previousResult.IsValid() and ((self.bestConf == None) or (objectiveValue < self.bestScore)) :\n" +
+"            self.bestScore = objectiveValue\n" +
 "            self.bestConf = self.currentConfiguration\n" +
 "            if self.verbose > 1:\n" +
-"                print(\"[Profile-based searcher details] Found new best configuration\", self.GetIndex(self.bestConf), \"with kernel time\", self.bestDuration/1000, \"us\", flush = True)\n" +
+"                print(\"[Profile-based searcher details] Found new best configuration\", self.GetIndex(self.bestConf), \"with objective score\", self.bestScore, flush = True)\n" +
 "\n" +
 "        # if we still have configurations in the batch\n" +
 "        if len(self.preselectedBatch) > 0:\n" +
@@ -758,10 +778,10 @@ std::string() +
 "        else:\n" +
 "            if self.verbose > 1:\n" +
 "                print(\"[Profile-based searcher details] Preselected batch empty\", flush = True)\n" +
-"            if self.bestDuration != -1 :\n" +
+"            if not self.profilingPending :\n" +
 "                # we run the fastest one once again, but with profiling\n" +
 "                self.currentConfiguration = self.bestConf\n" +
-"                self.bestDuration = -1\n" +
+"                self.profilingPending = True\n" +
 "                self.tuner.SetProfiling(True)\n" +
 "                if self.verbose > 0 :\n" +
 "                    print(\"[Profile-based searcher info] Running profiling for the best configuration from the batch, configuration\", str(self.GetIndex(self.currentConfiguration)), flush = True)\n" +
@@ -784,8 +804,7 @@ std::string() +
 "                    elif (pd.GetType() == ktt.ProfilingCounterType.Double) or (pd.GetType() == ktt.ProfilingCounterType.Percent) :\n" +
 "                        pcVals.append(pd.GetValueDouble())\n" +
 "                    else :\n" +
-"                        print(\"Fatal error, unsupported PC value passed to profile-based searcher!\")\n" +
-"                        exit(1)\n" +
+"                        raise RuntimeError(\"Fatal error, unsupported PC value passed to profile-based searcher!\")\n" +
 "\n" +
 "                # candidates pool generation\n" +
 "                # select candidate configurations according to position of the best one plus some random sample\n" +
@@ -853,6 +872,8 @@ std::string() +
 "                # select configuration and remove it from batch\n" +
 "                self.currentConfiguration = self.preselectedBatch.pop(0)\n" +
 "                self.bestConf = None\n" +
+"                self.bestScore = float('inf')\n" +
+"                self.profilingPending = False\n" +
 "                self.tuner.SetProfiling(False)\n" +
 "\n" +
 "        return True\n" +
@@ -876,7 +897,10 @@ std::string() +
 "            0x72: 64,\n" +
 "            0x75: 64,\n" +
 "            0x80: 64,\n" +
-"            0x86: 64\n" +
+"            0x86: 64,\n" +
+"            0x87: 64,\n" +
+"            0x89: 64,\n" +
+"            0x90: 64\n" +
 "        }\n" +
 "        defaultSM = 64\n" +
 "\n" +

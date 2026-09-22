@@ -196,10 +196,13 @@ void InitializePythonDataHolders(py::module_& module)
         .def("SetSizeData", &ktt::ComputationResult::SetSizeData)
         .def("SetCompilationData", &ktt::ComputationResult::SetCompilationData)
         .def("SetProfilingData", &ktt::ComputationResult::SetProfilingData)
-	.def("SetPowerUsage", &ktt::ComputationResult::SetPowerUsage)
-	.def("SetTemperature", &ktt::ComputationResult::SetTemperature)
-	.def("SetSMFrequency", &ktt::ComputationResult::SetSMFrequency)
-	.def("SetMemoryFrequency", &ktt::ComputationResult::SetMemoryFrequency)
+        .def("SetPowerUsage", &ktt::ComputationResult::SetPowerUsage)
+        .def("SetEnergyConsumption", &ktt::ComputationResult::SetEnergyConsumption)
+        .def("SetTemperature", &ktt::ComputationResult::SetTemperature)
+        .def("SetSMFrequency", &ktt::ComputationResult::SetSMFrequency)
+        .def("SetMemoryFrequency", &ktt::ComputationResult::SetMemoryFrequency)
+        .def("SetFanSpeed", &ktt::ComputationResult::SetFanSpeed)
+        .def("SetDurationStdev", &ktt::ComputationResult::SetDurationStdev)
         .def("GetKernelFunction", &ktt::ComputationResult::GetKernelFunction, py::return_value_policy::reference)
         .def("GetGlobalSize", &ktt::ComputationResult::GetGlobalSize, py::return_value_policy::reference)
         .def("GetLocalSize", &ktt::ComputationResult::GetLocalSize, py::return_value_policy::reference)
@@ -212,7 +215,8 @@ void InitializePythonDataHolders(py::module_& module)
         .def("GetProfilingData", &ktt::ComputationResult::GetProfilingData, py::return_value_policy::reference)
         .def("HasRemainingProfilingRuns", &ktt::ComputationResult::HasRemainingProfilingRuns)
         .def("HasPowerData", &ktt::ComputationResult::HasPowerData)
- .def("HasTemperatureData", &ktt::ComputationResult::HasTemperatureData)
+        .def("HasEnergyData", &ktt::ComputationResult::HasEnergyData)
+  .def("HasTemperatureData", &ktt::ComputationResult::HasTemperatureData)
  .def("HasSMFrequencyData", &ktt::ComputationResult::HasSMFrequencyData)
  .def("HasMemoryFrequencyData", &ktt::ComputationResult::HasMemoryFrequencyData)
  .def("HasFanSpeedData", &ktt::ComputationResult::HasFanSpeedData)
@@ -235,6 +239,10 @@ void InitializePythonDataHolders(py::module_& module)
         .def("SetDataMovementOverhead", &ktt::KernelResult::SetDataMovementOverhead)
         .def("SetValidationOverhead", &ktt::KernelResult::SetValidationOverhead)
         .def("SetSearcherOverhead", &ktt::KernelResult::SetSearcherOverhead)
+        .def("SetFailedKernelOverhead", &ktt::KernelResult::SetFailedKernelOverhead)
+        .def("SetProfilingRunsOverhead", &ktt::KernelResult::SetProfilingRunsOverhead)
+        .def("SetProfilingOverhead", &ktt::KernelResult::SetProfilingOverhead)
+        .def("SetPreciseMeasurementOverhead", &ktt::KernelResult::SetPreciseMeasurementOverhead)
         .def("GetKernelName", &ktt::KernelResult::GetKernelName, py::return_value_policy::reference)
         .def("GetResults", &ktt::KernelResult::GetResults, py::return_value_policy::reference)
         .def("GetConfiguration", &ktt::KernelResult::GetConfiguration, py::return_value_policy::reference)
@@ -246,10 +254,48 @@ void InitializePythonDataHolders(py::module_& module)
         .def("GetDataMovementOverhead", &ktt::KernelResult::GetDataMovementOverhead)
         .def("GetValidationOverhead", &ktt::KernelResult::GetValidationOverhead)
         .def("GetSearcherOverhead", &ktt::KernelResult::GetSearcherOverhead)
+        .def("GetFailedKernelOverhead", &ktt::KernelResult::GetFailedKernelOverhead)
+        .def("GetProfilingRunsOverhead", &ktt::KernelResult::GetProfilingRunsOverhead)
+        .def("GetProfilingOverhead", &ktt::KernelResult::GetProfilingOverhead)
+        .def("GetPreciseMeasurementOverhead", &ktt::KernelResult::GetPreciseMeasurementOverhead)
+        .def("GetCompilationOverhead", &ktt::KernelResult::GetCompilationOverhead)
         .def("GetTotalDuration", &ktt::KernelResult::GetTotalDuration)
         .def("GetTotalOverhead", &ktt::KernelResult::GetTotalOverhead)
         .def("IsValid", &ktt::KernelResult::IsValid)
-        .def("HasRemainingProfilingRuns", &ktt::KernelResult::HasRemainingProfilingRuns);
+        .def("HasRemainingProfilingRuns", &ktt::KernelResult::HasRemainingProfilingRuns)
+        .def("HasObjectiveMetadata", &ktt::KernelResult::HasObjectiveMetadata)
+        .def("GetObjectiveMetadata", &ktt::KernelResult::GetObjectiveMetadata, py::return_value_policy::reference)
+        .def("SetObjectiveMetadata", &ktt::KernelResult::SetObjectiveMetadata);
+
+    py::class_<ktt::ObjectiveMetadata>(module, "ObjectiveMetadata")
+        .def(py::init<>())
+        .def_readwrite("name", &ktt::ObjectiveMetadata::name)
+        .def_readwrite("score", &ktt::ObjectiveMetadata::score)
+        .def_readwrite("performanceWeight", &ktt::ObjectiveMetadata::performanceWeight)
+        .def_readwrite("energyWeight", &ktt::ObjectiveMetadata::energyWeight)
+        .def_readwrite("referenceDuration", &ktt::ObjectiveMetadata::referenceDuration)
+        .def_readwrite("referenceEnergy", &ktt::ObjectiveMetadata::referenceEnergy);
+
+    py::class_<ktt::TuningObjective, py::smart_holder>(module, "TuningObjective")
+        .def("CanEvaluate", &ktt::TuningObjective::CanEvaluate)
+        .def("Evaluate", &ktt::TuningObjective::Evaluate)
+        .def("GetName", &ktt::TuningObjective::GetName)
+        .def("CreateMetadata", &ktt::TuningObjective::CreateMetadata);
+
+    py::class_<ktt::DurationObjective, ktt::TuningObjective, py::smart_holder>(module, "DurationObjective")
+        .def(py::init<>());
+
+    py::class_<ktt::WeightedEnergyPerformanceObjective, ktt::TuningObjective, py::smart_holder>(module,
+        "WeightedEnergyPerformanceObjective")
+        .def(py::init<double, double, double, double>(),
+            py::arg("performanceWeight"),
+            py::arg("energyWeight"),
+            py::arg("referenceDuration"),
+            py::arg("referenceEnergy"))
+        .def("GetPerformanceWeight", &ktt::WeightedEnergyPerformanceObjective::GetPerformanceWeight)
+        .def("GetEnergyWeight", &ktt::WeightedEnergyPerformanceObjective::GetEnergyWeight)
+        .def("GetReferenceDuration", &ktt::WeightedEnergyPerformanceObjective::GetReferenceDuration)
+        .def("GetReferenceEnergy", &ktt::WeightedEnergyPerformanceObjective::GetReferenceEnergy);
 }
 
 #endif // KTT_PYTHON

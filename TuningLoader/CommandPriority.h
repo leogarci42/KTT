@@ -15,6 +15,7 @@ enum class CommandPriority
     Constraint,
     Modifier,
     Searcher,
+    Objective,
     StopCondition,
     Validation,
     Tuning,

@@ -49,6 +49,17 @@ public:
       */
     virtual bool CalculateNextConfiguration(const KernelResult& previousResult) = 0;
 
+    /** @fn virtual bool CalculateNextConfiguration(const KernelResult& previousResult, const double objectiveValue)
+      * Calculates the next configuration using the objective value assigned to the previous result. The default
+      * implementation preserves compatibility with searchers which only use the raw kernel result.
+      * Contract: base 2-arg forwards to 1-arg. Overrides must not call the sibling overload
+      * to avoid ping-pong; MCMC 1-arg forwards to 2-arg, all other built-ins override at most one.
+      * @param previousResult Result from the last tested configuration.
+      * @param objectiveValue Scalar objective value where lower is better. Infinity when previous result is invalid.
+      * @return True if the next configuration was successfully calculated, false otherwise.
+      */
+    virtual bool CalculateNextConfiguration(const KernelResult& previousResult, const double objectiveValue);
+
     /** @fn virtual KernelConfiguration GetCurrentConfiguration() const = 0
       * Returns current kernel configuration. Note that this may be called repeatedly before calculating next configuration. In
       * that case, the returned configuration must always be the same.
@@ -102,10 +113,10 @@ public:
     uint64_t GetConfigurationsCount() const;
 
     /**
-     * @fn uint64_t GetUnexploredConfigurationsCount() const
-     * Return number of unexplored kernel configurations
-     * @return Number of unexplored kernel configurations
-     */
+      * @fn uint64_t GetUnexploredConfigurationsCount() const
+      * Return number of unexplored kernel configurations
+      * @return Number of unexplored kernel configurations
+      */
     uint64_t GetUnexploredConfigurationsCount() const;
 
     /** @fn const std::set<uint64_t>& GetExploredIndices() const

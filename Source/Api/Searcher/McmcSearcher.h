@@ -37,6 +37,7 @@ public:
     void OnReset() override;
 
     bool CalculateNextConfiguration(const KernelResult& previousResult) override;
+    bool CalculateNextConfiguration(const KernelResult& previousResult, double objectiveValue) override;
     KernelConfiguration GetCurrentConfiguration() const override;
 
 private:
@@ -45,10 +46,10 @@ private:
     size_t m_OriginState;
     size_t m_CurrentState;
     size_t m_Boot;
-    double m_BestTime;
+    double m_BestScore;
 
     KernelConfiguration m_Start;
-    std::map<size_t, double> m_ExecutionTimes;
+    std::map<size_t, double> m_Scores;
 
     std::default_random_engine m_Generator;
     std::uniform_int_distribution<size_t> m_IntDistribution;

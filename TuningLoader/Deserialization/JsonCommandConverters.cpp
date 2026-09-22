@@ -249,6 +249,27 @@ void from_json(const json& j, SearcherCommand& command)
     command = SearcherCommand(type, attributes);
 }
 
+void from_json(const json& j, ObjectiveCommand& command)
+{
+    ObjectiveSpec spec;
+    j.at("Name").get_to(spec.type);
+
+    if (spec.type == ObjectiveType::Duration)
+    {
+        spec.performanceWeight = 1.0;
+        spec.energyWeight = 0.0;
+        command = ObjectiveCommand(spec);
+        return;
+    }
+    j.at("PerformanceWeight").get_to(spec.performanceWeight);
+    j.at("EnergyWeight").get_to(spec.energyWeight);
+    j.at("ReferenceDuration").get_to(spec.referenceDuration);
+    j.at("ReferenceEnergy").get_to(spec.referenceEnergy);
+    auto objective = CreateObjective(spec);
+    (void)objective;
+    command = ObjectiveCommand(spec);
+}
+
 void from_json(const json& j, SharedMemoryCommand& command)
 {
     size_t memorySize = 0;

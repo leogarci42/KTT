@@ -7,6 +7,7 @@
 #include <Api/Configuration/PreciseMeasurementParameters.h>
 #include <Api/Output/BufferOutputDescriptor.h>
 #include <Api/Output/KernelResult.h>
+#include <Api/Objective/TuningObjective.h>
 #include <Api/StopCondition/StopCondition.h>
 #include <Kernel/Kernel.h>
 #include <KernelRunner/KernelRunner.h>
@@ -30,10 +31,13 @@ public:
         std::unique_ptr<StopCondition> stopCondition);
 
     void SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher);
+    void SetTuningObjective(const KernelId id, std::unique_ptr<TuningObjective> objective);
     void InitializeConfigurationData(const Kernel& kernel);
     void ClearConfigurationData(const KernelId id, const bool clearSearcher = false);
     uint64_t GetConfigurationsCount(const KernelId id) const;
     KernelConfiguration GetBestConfiguration(const KernelId id) const;
+    bool HasBestConfiguration(const KernelId id) const;
+    double GetBestObjectiveValue(const KernelId id) const;
 
 private:
     KernelRunner& m_KernelRunner;

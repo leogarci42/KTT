@@ -15,7 +15,7 @@ McmcSearcher::McmcSearcher(const KernelConfiguration& start) :
     m_OriginState(0),
     m_CurrentState(0),
     m_Boot(0),
-    m_BestTime(std::numeric_limits<double>::max()),
+    m_BestScore(std::numeric_limits<double>::max()),
     m_Start(start),
     m_Generator(static_cast<unsigned int>(std::chrono::system_clock::now().time_since_epoch().count())),
     m_ProbabilityDistribution(0.0, 1.0)
@@ -51,43 +51,47 @@ void McmcSearcher::OnReset()
     m_VisitedStatesCount = 0;
     m_OriginState = 0;
     m_CurrentState = 0;
-    m_BestTime = std::numeric_limits<double>::max();
-    m_ExecutionTimes.clear();
+    m_Boot = 0;
+    m_BestScore = std::numeric_limits<double>::max();
+    m_Scores.clear();
 }
 
 bool McmcSearcher::CalculateNextConfiguration(const KernelResult& previousResult)
 {
+    // Invalid results score as infinity, matching the 2-arg overload contract in Searcher.h.
+    const double objectiveValue = previousResult.IsValid()
+        ? static_cast<double>(previousResult.GetTotalDuration())
+        : std::numeric_limits<double>::infinity();
+    return CalculateNextConfiguration(previousResult, objectiveValue);
+}
+
+bool McmcSearcher::CalculateNextConfiguration([[maybe_unused]] const KernelResult& previousResult,
+    const double objectiveValue)
+{
     ++m_VisitedStatesCount;
 
-    if (previousResult.IsValid())
-    {
-        m_ExecutionTimes[m_Index] = static_cast<double>(previousResult.GetTotalDuration());
-    }
-    else
-    {
-        m_ExecutionTimes[m_Index] = std::numeric_limits<double>::max();
-    }
+    m_Scores[m_Index] = objectiveValue;
 
     // boot-up, sweeps randomly across bootIterations states and sets
     // origin of MCMC to the best state
     if (m_Boot > 0) 
     {
-        if (m_ExecutionTimes.find(m_CurrentState) == m_ExecutionTimes.cend())
+        if (m_Scores.find(m_CurrentState) == m_Scores.cend())
         {
-            m_ExecutionTimes[m_CurrentState] = std::numeric_limits<double>::max();
+            m_Scores[m_CurrentState] = std::numeric_limits<double>::max();
         }
 
-        if (m_ExecutionTimes.find(m_OriginState) == m_ExecutionTimes.cend())
+        if (m_Scores.find(m_OriginState) == m_Scores.cend())
         {
-            m_ExecutionTimes[m_OriginState] = std::numeric_limits<double>::max();
+            m_Scores[m_OriginState] = std::numeric_limits<double>::max();
         }
 
-        if (m_ExecutionTimes[m_CurrentState] <= m_ExecutionTimes[m_OriginState])
+        if (m_Scores[m_CurrentState] <= m_Scores[m_OriginState])
         {            
             m_OriginState = m_CurrentState;
-            m_BestTime = m_ExecutionTimes[m_CurrentState];
-            Logger::LogDebug("MCMC boot step " + std::to_string(m_VisitedStatesCount) + ", new best performance: "
-                + std::to_string(m_BestTime));
+            m_BestScore = m_Scores[m_CurrentState];
+            Logger::LogDebug("MCMC boot step " + std::to_string(m_VisitedStatesCount) + ", new best score: "
+                + std::to_string(m_BestScore));
         }
 
         --m_Boot;
@@ -107,35 +111,39 @@ bool McmcSearcher::CalculateNextConfiguration(const KernelResult& previousResult
     }
 
     // acceptation of a new state
-    if (m_ExecutionTimes.find(m_CurrentState) == m_ExecutionTimes.cend())
+    if (m_Scores.find(m_CurrentState) == m_Scores.cend())
     {
-        m_ExecutionTimes[m_CurrentState] = std::numeric_limits<double>::max();
+        m_Scores[m_CurrentState] = std::numeric_limits<double>::max();
     }
 
-    if (m_ExecutionTimes.find(m_OriginState) == m_ExecutionTimes.cend())
+    if (m_Scores.find(m_OriginState) == m_Scores.cend())
     {
-        m_ExecutionTimes[m_OriginState] = std::numeric_limits<double>::max();
+        m_Scores[m_OriginState] = std::numeric_limits<double>::max();
     }
 
-    if ((m_ExecutionTimes[m_CurrentState] <= m_ExecutionTimes[m_OriginState])
-        || m_ProbabilityDistribution(m_Generator) < m_EscapeProbability)
+    const double currentScore = m_Scores[m_CurrentState];
+    const double originScore = m_Scores[m_OriginState];
+    const bool randomEscape = m_ProbabilityDistribution(m_Generator) < m_EscapeProbability;
+
+    if (currentScore <= originScore || randomEscape)
     {
+        const bool improved = currentScore < m_BestScore;
         m_OriginState = m_CurrentState;
-            
-        if (m_ExecutionTimes[m_CurrentState] < m_BestTime)
+
+        if (improved)
         {
-            m_BestTime = m_ExecutionTimes[m_CurrentState];
+            m_BestScore = currentScore;
         }
 
-        if (m_ExecutionTimes[m_CurrentState] <= m_ExecutionTimes[m_OriginState])
+        if (currentScore <= originScore)
         {
             Logger::LogDebug("MCMC step " + std::to_string(m_VisitedStatesCount)
-                + ", accepting new state (performance improvement)");
+                + ", accepting new state (score improvement)");
 
-            if (m_ExecutionTimes[m_CurrentState] == m_BestTime)
+            if (improved)
             {
-                Logger::LogDebug("MCMC step " + std::to_string(m_VisitedStatesCount) + ", new best performance "
-                    + std::to_string(m_BestTime));
+                Logger::LogDebug("MCMC step " + std::to_string(m_VisitedStatesCount) + ", new best score "
+                    + std::to_string(m_BestScore));
             }
         }
         else

@@ -288,6 +288,10 @@ void to_json(json& j, const ComputationResult& result)
     if (result.HasPowerData())
     {
         j["PowerUsage"] = result.GetPowerUsage();
+    }
+
+    if (result.HasEnergyData() || result.HasPowerData())
+    {
         j["EnergyConsumption"] = result.GetEnergyConsumption();
     }
 
@@ -372,6 +376,13 @@ void from_json(const json& j, ComputationResult& result)
         result.SetPowerUsage(powerUsage);
     }
 
+    if (j.contains("EnergyConsumption"))
+    {
+        double energy;
+        j.at("EnergyConsumption").get_to(energy);
+        result.SetEnergyConsumption(energy);
+    }
+
     if (j.contains("Temperature"))
     {
         uint32_t temperature;
@@ -399,6 +410,13 @@ void from_json(const json& j, ComputationResult& result)
         j.at("FanSpeed").get_to(fanSpeed);
         result.SetFanSpeed(fanSpeed);
     }
+
+    if (j.contains("DurationStdev"))
+    {
+        double durationStdev;
+        j.at("DurationStdev").get_to(durationStdev);
+        result.SetDurationStdev(time.ConvertToNanosecondsDouble(durationStdev));
+    }
 }
 
 void to_json(json& j, const KernelResult& result)
@@ -422,6 +440,38 @@ void to_json(json& j, const KernelResult& result)
         {"ComputationResults", result.GetResults()},
         {"Timestamp", result.GetTimestamp()}
     };
+
+    if (result.HasObjectiveMetadata())
+    {
+        const auto& objective = result.GetObjectiveMetadata();
+        json objectiveJson =
+        {
+            {"Name", objective.name},
+            {"Score", objective.score}
+        };
+
+        if (objective.performanceWeight.has_value())
+        {
+            objectiveJson["PerformanceWeight"] = objective.performanceWeight.value();
+        }
+
+        if (objective.energyWeight.has_value())
+        {
+            objectiveJson["EnergyWeight"] = objective.energyWeight.value();
+        }
+
+        if (objective.referenceDuration.has_value())
+        {
+            objectiveJson["ReferenceDuration"] = objective.referenceDuration.value();
+        }
+
+        if (objective.referenceEnergy.has_value())
+        {
+            objectiveJson["ReferenceEnergy"] = objective.referenceEnergy.value();
+        }
+
+        j["Objective"] = objectiveJson;
+    }
 }
 
 void from_json(const json& j, KernelResult& result)
@@ -471,6 +521,36 @@ void from_json(const json& j, KernelResult& result)
         j.at("PreciseMeasurementOverhead").get_to(preciseMeasurementOverhead);
     const Nanoseconds preciseMeasurementOverheadNs = time.ConvertToNanosecondsDouble(preciseMeasurementOverhead);
     result.SetPreciseMeasurementOverhead(preciseMeasurementOverheadNs);
+
+    if (j.contains("Objective"))
+    {
+        const auto& objectiveJson = j.at("Objective");
+        ObjectiveMetadata metadata;
+        objectiveJson.at("Name").get_to(metadata.name);
+        objectiveJson.at("Score").get_to(metadata.score);
+
+        if (objectiveJson.contains("PerformanceWeight"))
+        {
+            metadata.performanceWeight = objectiveJson.at("PerformanceWeight").get<double>();
+        }
+
+        if (objectiveJson.contains("EnergyWeight"))
+        {
+            metadata.energyWeight = objectiveJson.at("EnergyWeight").get<double>();
+        }
+
+        if (objectiveJson.contains("ReferenceDuration"))
+        {
+            metadata.referenceDuration = objectiveJson.at("ReferenceDuration").get<double>();
+        }
+
+        if (objectiveJson.contains("ReferenceEnergy"))
+        {
+            metadata.referenceEnergy = objectiveJson.at("ReferenceEnergy").get<double>();
+        }
+
+        result.SetObjectiveMetadata(metadata);
+    }
 }
 
 } // namespace ktt

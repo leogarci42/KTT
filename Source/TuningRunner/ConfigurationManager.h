@@ -5,6 +5,7 @@
 #include <memory>
 
 #include <Api/Configuration/KernelConfiguration.h>
+#include <Api/Objective/TuningObjective.h>
 #include <Api/Output/KernelResult.h>
 #include <Api/Searcher/Searcher.h>
 #include <Kernel/Kernel.h>
@@ -20,10 +21,11 @@ public:
     ConfigurationManager();
 
     void SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher);
+    void SetTuningObjective(const KernelId id, std::unique_ptr<TuningObjective> objective);
     void InitializeData(const Kernel& kernel, const bool isSeparateOptionsGroup = false,
         const KernelConfiguration& baseConfiguration = KernelConfiguration());
     void ClearData(const KernelId id, const bool clearSearcher = false);
-    bool CalculateNextConfiguration(const KernelId id, const KernelResult& previousResult);
+    bool CalculateNextConfiguration(const KernelId id, KernelResult& previousResult);
     void ListConfigurations(const KernelId id) const;
 
     bool HasData(const KernelId id) const;
@@ -32,9 +34,12 @@ public:
     uint64_t GetExploredConfigurationsCount(const KernelId id) const;
     KernelConfiguration GetCurrentConfiguration(const KernelId id) const;
     KernelConfiguration GetBestConfiguration(const KernelId id) const;
+    bool HasBestConfiguration(const KernelId id) const;
+    double GetBestObjectiveValue(const KernelId id) const;
 
 private:
     std::map<KernelId, std::unique_ptr<Searcher>> m_Searchers;
+    std::map<KernelId, std::unique_ptr<TuningObjective>> m_Objectives;
     std::map<KernelId, std::unique_ptr<ConfigurationData>> m_ConfigurationData;
 };
 

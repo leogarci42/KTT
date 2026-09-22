@@ -632,6 +632,25 @@ void Tuner::SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher)
     }
 }
 
+void Tuner::SetTuningObjective(const KernelId id, std::unique_ptr<TuningObjective> objective)
+{
+    try
+    {
+        m_Tuner->SetTuningObjective(id, std::move(objective));
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+    }
+}
+
+void Tuner::SetPerformanceEnergyWeights(const KernelId id, const double performanceWeight, const double energyWeight,
+    const double referenceDuration, const double referenceEnergy)
+{
+    SetTuningObjective(id, std::make_unique<WeightedEnergyPerformanceObjective>(performanceWeight, energyWeight,
+        referenceDuration, referenceEnergy));
+}
+
 void Tuner::SetProfileBasedSearcher([[maybe_unused]] const KernelId id, [[maybe_unused]] const std::string& modelPath, [[maybe_unused]] const bool useBuiltinModule, [[maybe_unused]] const uint batchSize, [[maybe_unused]] const uint neighborSize, [[maybe_unused]] const uint randomSize)
 {
     try
@@ -715,9 +734,7 @@ KernelConfiguration Tuner::GetBestConfiguration(const KernelId id) const
     catch (const KttException& exception)
     {
         TunerCore::Log(LoggingLevel::Error, exception.what());
-
-        static KernelConfiguration invalidConfiguration;
-        return invalidConfiguration;
+        return KernelConfiguration{};
     }
 }
 

@@ -107,6 +107,12 @@ void TuningLoader::DeserializeCommands(const std::string& tuningScript)
         m_Commands.push_back(std::make_unique<SearcherCommand>(searcherCommand));
     }
 
+    if (input.contains("Objective"))
+    {
+        auto objectiveCommand = input["Objective"].get<ObjectiveCommand>();
+        m_Commands.push_back(std::make_unique<ObjectiveCommand>(objectiveCommand));
+    }
+
     if (input.contains("General"))
     {
         auto& general = input["General"];
@@ -183,6 +189,12 @@ void TuningLoader::DeserializeCommands(const std::string& tuningScript)
     {
       auto profilingCommand = kernelSpecification.get<ProfilingCommand>();
       m_Commands.push_back(std::make_unique<ProfilingCommand>(profilingCommand));
+    }
+
+    if (kernelSpecification.contains("Objective"))
+    {
+        auto objectiveCommand = kernelSpecification["Objective"].get<ObjectiveCommand>();
+        m_Commands.push_back(std::make_unique<ObjectiveCommand>(objectiveCommand));
     }
 
     std::vector<AddArgumentCommand> argumentCommands;

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <Api/Configuration/KernelConfiguration.h>
+#include <Api/Objective/TuningObjective.h>
 #include <Api/Searcher/Searcher.h>
 #include <Kernel/Kernel.h>
 #include <TuningRunner/ConfigurationForest.h>
@@ -17,11 +18,11 @@ namespace ktt
 class ConfigurationData
 {
 public:
-    explicit ConfigurationData(Searcher& searcher, const Kernel& kernel, const bool isSeparateOptionsGroup = false,
-        const KernelConfiguration& baseConfiguration = KernelConfiguration());
+    explicit ConfigurationData(Searcher& searcher, const Kernel& kernel, const TuningObjective& objective,
+        const bool isSeparateOptionsGroup = false, const KernelConfiguration& baseConfiguration = KernelConfiguration());
     ~ConfigurationData();
 
-    bool CalculateNextConfiguration(const KernelResult& previousResult);
+    bool CalculateNextConfiguration(KernelResult& previousResult);
     void ListConfigurations() const;
 
     KernelConfiguration GetConfigurationForIndex(const uint64_t index) const;
@@ -36,22 +37,25 @@ public:
     bool IsProcessed() const;
     KernelConfiguration GetCurrentConfiguration() const;
     KernelConfiguration GetBestConfiguration() const;
+    bool HasBestConfiguration() const;
+    double GetBestObjectiveValue() const;
 
     bool IsSeparateOptionsGroup() const;
 
 private:
     std::vector<std::unique_ptr<ConfigurationForest>> m_Forests;
     std::set<uint64_t> m_ExploredConfigurations;
-    std::pair<KernelConfiguration, Nanoseconds> m_BestConfiguration;
+    std::pair<KernelConfiguration, double> m_BestConfiguration;
     mutable RandomIntGenerator<uint64_t> m_Generator;
     Searcher& m_Searcher;
     const Kernel& m_Kernel;
+    const TuningObjective& m_Objective;
     bool m_SearcherActive;
     bool m_IsSeparateOptionsGroup;
     KernelConfiguration m_BaseConfiguration;
 
     void InitializeConfigurations();
-    void UpdateBestConfiguration(const KernelResult& previousResult);
+    void UpdateBestConfiguration(const KernelResult& previousResult, const double objectiveValue);
     const ConfigurationForest& GetLocalForest(const KernelConfiguration& configuration) const;
 };
 

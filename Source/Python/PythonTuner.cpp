@@ -586,6 +586,13 @@ void InitializePythonTuner(py::module_& module)
             py::arg("stopCondition") = nullptr
         )
         .def("SetSearcher", &ktt::Tuner::SetSearcher)
+        .def("SetTuningObjective", &ktt::Tuner::SetTuningObjective)
+        .def("SetPerformanceEnergyWeights", &ktt::Tuner::SetPerformanceEnergyWeights,
+            py::arg("id"),
+            py::arg("performanceWeight"),
+            py::arg("energyWeight"),
+            py::arg("referenceDuration"),
+            py::arg("referenceEnergy"))
         .def("SetProfileBasedSearcher", &ktt::Tuner::SetProfileBasedSearcher)
         .def
         (

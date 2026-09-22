@@ -94,6 +94,11 @@ std::vector<KernelResult> TuningRunner::Tune(const Kernel& kernel, const KernelD
 
     Logger::LogInfo("Ending " + tuningMode + " tuning for kernel " + kernel.GetName() + ", total number of tested configurations is "
         + std::to_string(results.size()));
+    if (m_ConfigurationManager->HasBestConfiguration(id))
+    {
+        Logger::LogInfo("Best objective value for kernel " + kernel.GetName() + ": "
+            + std::to_string(m_ConfigurationManager->GetBestObjectiveValue(id)));
+    }
     m_KernelRunner.ClearReferenceResult(kernel);
     return results;
 }
@@ -199,9 +204,18 @@ std::vector<KernelResult> TuningRunner::SimulateTuning(const Kernel& kernel, con
             result.SetStatus(ResultStatus::ComputationFailed);
         }
 
-        const Nanoseconds searcherOverhead = RunScopeTimer([this, id, &result]()
+        const Nanoseconds searcherOverhead = RunScopeTimer([this, id, &result, &currentConfiguration]()
         {
-            m_ConfigurationManager->CalculateNextConfiguration(id, result);
+            try
+            {
+                m_ConfigurationManager->CalculateNextConfiguration(id, result);
+            }
+            catch (const KttException& error)
+            {
+                Logger::LogError(std::string("Simulated tuning failed for configuration ")
+                    + currentConfiguration.GetString() + ", reason: " + error.what());
+                throw;
+            }
         });
 
         result.SetSearcherOverhead(searcherOverhead);
@@ -217,6 +231,11 @@ std::vector<KernelResult> TuningRunner::SimulateTuning(const Kernel& kernel, con
 
     Logger::LogInfo("Ending simulated tuning for kernel " + kernel.GetName() + ", total number of tested configurations is "
         + std::to_string(passedIterations));
+    if (m_ConfigurationManager->HasBestConfiguration(id))
+    {
+        Logger::LogInfo("Best objective value for kernel " + kernel.GetName() + ": "
+            + std::to_string(m_ConfigurationManager->GetBestObjectiveValue(id)));
+    }
     m_ConfigurationManager->ClearData(id);
     return output;
 }
@@ -224,6 +243,11 @@ std::vector<KernelResult> TuningRunner::SimulateTuning(const Kernel& kernel, con
 void TuningRunner::SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher)
 {
     m_ConfigurationManager->SetSearcher(id, std::move(searcher));
+}
+
+void TuningRunner::SetTuningObjective(const KernelId id, std::unique_ptr<TuningObjective> objective)
+{
+    m_ConfigurationManager->SetTuningObjective(id, std::move(objective));
 }
 
 void TuningRunner::InitializeConfigurationData(const Kernel& kernel)
@@ -244,6 +268,16 @@ uint64_t TuningRunner::GetConfigurationsCount(const KernelId id) const
 KernelConfiguration TuningRunner::GetBestConfiguration(const KernelId id) const
 {
     return m_ConfigurationManager->GetBestConfiguration(id);
+}
+
+bool TuningRunner::HasBestConfiguration(const KernelId id) const
+{
+    return m_ConfigurationManager->HasBestConfiguration(id);
+}
+
+double TuningRunner::GetBestObjectiveValue(const KernelId id) const
+{
+    return m_ConfigurationManager->GetBestObjectiveValue(id);
 }
 
 const KernelResult& TuningRunner::FindMatchingResult(const std::vector<KernelResult>& results,

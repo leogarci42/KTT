@@ -10,6 +10,7 @@
 #include <Commands/CreateTunerCommand.h>
 #include <Commands/LoggingLevelCommand.h>
 #include <Commands/ModifierCommand.h>
+#include <Commands/ObjectiveCommand.h>
 #include <Commands/OutputCommand.h>
 #include <Commands/ParameterCommand.h>
 #include <Commands/SearcherCommand.h>
@@ -161,6 +162,12 @@ NLOHMANN_JSON_SERIALIZE_ENUM(StopConditionType,
     {StopConditionType::ConfigurationFraction, "ConfigurationFraction"}
 });
 
+NLOHMANN_JSON_SERIALIZE_ENUM(ObjectiveType,
+{
+    {ObjectiveType::Duration, "Duration"},
+    {ObjectiveType::WeightedEnergyPerformance, "WeightedEnergyPerformance"}
+});
+
 NLOHMANN_JSON_SERIALIZE_ENUM(TimeUnit,
 {
     {TimeUnit::Nanoseconds, "Nanoseconds"},
@@ -191,6 +198,7 @@ void from_json(const json& j, ModifierCommand& command);
 void from_json(const json& j, OutputCommand& command);
 void from_json(const json& j, ParameterCommand& command);
 void from_json(const json& j, SearcherCommand& command);
+void from_json(const json& j, ObjectiveCommand& command);
 void from_json(const json& j, SharedMemoryCommand& command);
 void from_json(const json& j, SizeTypeCommand& command);
 void from_json(const json& j, StopConditionCommand& command);

@@ -27,6 +27,11 @@ public:
         PYBIND11_OVERRIDE_PURE(bool, ktt::Searcher, CalculateNextConfiguration, previousResult);
     }
 
+    bool CalculateNextConfiguration(const ktt::KernelResult& previousResult, const double objectiveValue) override
+    {
+        PYBIND11_OVERRIDE(bool, ktt::Searcher, CalculateNextConfiguration, previousResult, objectiveValue);
+    }
+
     ktt::KernelConfiguration GetCurrentConfiguration() const override
     {
         PYBIND11_OVERRIDE_PURE(ktt::KernelConfiguration, ktt::Searcher, GetCurrentConfiguration);
@@ -39,7 +44,11 @@ void InitializePythonSearchers(py::module_& module)
         .def(py::init<>())
         .def("OnInitialize", &ktt::Searcher::OnInitialize)
         .def("OnReset", &ktt::Searcher::OnReset)
-        .def("CalculateNextConfiguration", &ktt::Searcher::CalculateNextConfiguration)
+        .def("CalculateNextConfiguration",
+            static_cast<bool (ktt::Searcher::*)(const ktt::KernelResult&)>(&ktt::Searcher::CalculateNextConfiguration))
+        .def("CalculateNextConfigurationWithObjective",
+            static_cast<bool (ktt::Searcher::*)(const ktt::KernelResult&, const double)>(
+                &ktt::Searcher::CalculateNextConfiguration))
         .def("GetCurrentConfiguration", &ktt::Searcher::GetCurrentConfiguration)
         .def("GetIndex", &ktt::Searcher::GetIndex)
         .def("GetConfiguration", &ktt::Searcher::GetConfiguration)

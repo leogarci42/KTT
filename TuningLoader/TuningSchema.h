@@ -126,6 +126,32 @@ R"(
                 }
             }
         },
+        "Objective": {
+            "type": "object",
+            "required": [
+                "Name"
+            ],
+            "properties": {
+                "Name": {
+                    "enum": [
+                        "Duration",
+                        "WeightedEnergyPerformance"
+                    ]
+                },
+                "PerformanceWeight": {
+                    "type": "number"
+                },
+                "EnergyWeight": {
+                    "type": "number"
+                },
+                "ReferenceDuration": {
+                    "type": "number"
+                },
+                "ReferenceEnergy": {
+                    "type": "number"
+                }
+            }
+        },
         "General": {
             "type": "object",
             "properties": {
@@ -205,6 +231,32 @@ R"(
                 "Profiling": {
                     "type": "boolean"
                 },                    
+                "Objective": {
+                    "type": "object",
+                    "required": [
+                        "Name"
+                    ],
+                    "properties": {
+                        "Name": {
+                            "enum": [
+                                "Duration",
+                                "WeightedEnergyPerformance"
+                            ]
+                        },
+                        "PerformanceWeight": {
+                            "type": "number"
+                        },
+                        "EnergyWeight": {
+                            "type": "number"
+                        },
+                        "ReferenceDuration": {
+                            "type": "number"
+                        },
+                        "ReferenceEnergy": {
+                            "type": "number"
+                        }
+                    }
+                },
                 "KernelName": {
                     "type": "string"
                 },

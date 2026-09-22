@@ -300,6 +300,11 @@ void TunerCore::SetSearcher(const KernelId id, std::unique_ptr<Searcher> searche
     m_TuningRunner->SetSearcher(id, std::move(searcher));
 }
 
+void TunerCore::SetTuningObjective(const KernelId id, std::unique_ptr<TuningObjective> objective)
+{
+    m_TuningRunner->SetTuningObjective(id, std::move(objective));
+}
+
 void TunerCore::InitializeConfigurationData(const KernelId id)
 {
     const auto& kernel = m_KernelManager->GetKernel(id);

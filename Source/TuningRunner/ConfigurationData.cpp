@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <ctpl_stl.h>
 
@@ -14,11 +15,12 @@
 namespace ktt
 {
 
-ConfigurationData::ConfigurationData(Searcher& searcher, const Kernel& kernel, const bool isSeparateOptionsGroup,
-    const KernelConfiguration& baseConfiguration) :
-    m_BestConfiguration({KernelConfiguration(), InvalidDuration}),
+ConfigurationData::ConfigurationData(Searcher& searcher, const Kernel& kernel, const TuningObjective& objective,
+    const bool isSeparateOptionsGroup, const KernelConfiguration& baseConfiguration) :
+    m_BestConfiguration({KernelConfiguration(), std::numeric_limits<double>::infinity()}),
     m_Searcher(searcher),
     m_Kernel(kernel),
+    m_Objective(objective),
     m_SearcherActive(false),
     m_IsSeparateOptionsGroup(isSeparateOptionsGroup),
     m_BaseConfiguration(baseConfiguration)
@@ -31,15 +33,28 @@ ConfigurationData::~ConfigurationData()
     m_Searcher.Reset();
 }
 
-bool ConfigurationData::CalculateNextConfiguration(const KernelResult& previousResult)
+bool ConfigurationData::CalculateNextConfiguration(KernelResult& previousResult)
 {
     const auto& previousConfiguration = previousResult.GetConfiguration();
     const uint64_t index = GetIndexForConfiguration(previousConfiguration);
     m_ExploredConfigurations.insert(index);
 
+    double objectiveValue = std::numeric_limits<double>::infinity();
+
     if (previousResult.IsValid())
     {
-        UpdateBestConfiguration(previousResult);
+        if (!m_Objective.CanEvaluate(previousResult))
+        {
+            Logger::LogWarning("Tuning objective '" + m_Objective.GetName() + "' cannot evaluate configuration "
+                + previousConfiguration.GetString() + ": missing energy data, result rejected");
+            throw KttException("Tuning objective '" + m_Objective.GetName() + "' cannot evaluate the kernel result");
+        }
+
+        objectiveValue = m_Objective.Evaluate(previousResult);
+        previousResult.SetObjectiveMetadata(m_Objective.CreateMetadata(objectiveValue));
+        Logger::LogDebug("Objective '" + m_Objective.GetName() + "' score for configuration "
+            + previousConfiguration.GetString() + ": " + std::to_string(objectiveValue));
+        UpdateBestConfiguration(previousResult, objectiveValue);
     }
 
     if (IsProcessed())
@@ -49,9 +64,14 @@ bool ConfigurationData::CalculateNextConfiguration(const KernelResult& previousR
 
     try
     {
-        m_SearcherActive = m_Searcher.CalculateNextConfiguration(previousResult);
+        m_SearcherActive = m_Searcher.CalculateNextConfiguration(previousResult, objectiveValue);
         const auto& currentConfiguration = GetCurrentConfiguration();
         Logger::LogInfo("Searcher selected configuration " + std::to_string(GetIndexForConfiguration(currentConfiguration)) + ": " + currentConfiguration.GetString());
+    }
+    catch (const KttException& error)
+    {
+        Logger::LogError(error.what());
+        m_SearcherActive = false;
     }
     catch (const std::runtime_error& error)
     {
@@ -217,12 +237,22 @@ KernelConfiguration ConfigurationData::GetCurrentConfiguration() const
 
 KernelConfiguration ConfigurationData::GetBestConfiguration() const
 {
-    if (m_BestConfiguration.second != InvalidDuration)
+    if (HasBestConfiguration())
     {
         return m_BestConfiguration.first;
     }
 
     return GetCurrentConfiguration();
+}
+
+bool ConfigurationData::HasBestConfiguration() const
+{
+    return std::isfinite(m_BestConfiguration.second);
+}
+
+double ConfigurationData::GetBestObjectiveValue() const
+{
+    return m_BestConfiguration.second;
 }
 
 bool ConfigurationData::IsSeparateOptionsGroup() const
@@ -269,21 +299,22 @@ void ConfigurationData::InitializeConfigurations()
         initialBest.Merge(forest->GetConfiguration(0));
     }
 
-    m_BestConfiguration = {initialBest, InvalidDuration};
+    m_BestConfiguration = {initialBest, std::numeric_limits<double>::infinity()};
     m_SearcherActive = true;
     m_Searcher.Initialize(*this);
     Logger::LogInfo("Searcher selected configuration " + std::to_string(GetIndexForConfiguration(m_Searcher.GetCurrentConfiguration())) + ": " + m_Searcher.GetCurrentConfiguration().GetString());
 }
 
-void ConfigurationData::UpdateBestConfiguration(const KernelResult& previousResult)
+void ConfigurationData::UpdateBestConfiguration(const KernelResult& previousResult, const double objectiveValue)
 {
     const auto& configuration = previousResult.GetConfiguration();
-    const Nanoseconds duration = previousResult.GetTotalDuration();
 
-    if (duration < m_BestConfiguration.second)
+    if (objectiveValue < m_BestConfiguration.second)
     {
         m_BestConfiguration.first = configuration;
-        m_BestConfiguration.second = duration;
+        m_BestConfiguration.second = objectiveValue;
+        Logger::LogInfo("New best configuration " + configuration.GetString() + " with objective '"
+            + m_Objective.GetName() + "' score: " + std::to_string(objectiveValue));
     }
 }
 

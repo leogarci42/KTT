@@ -10,6 +10,13 @@ void Searcher::OnInitialize()
 void Searcher::OnReset()
 {}
 
+bool Searcher::CalculateNextConfiguration(const KernelResult& previousResult, const double objectiveValue)
+{
+    // Base compatibility shim: searchers that only need the raw kernel result ignore the precomputed objective value.
+    (void)objectiveValue;
+    return CalculateNextConfiguration(previousResult);
+}
+
 Searcher::Searcher() :
     m_Data(nullptr)
 {}

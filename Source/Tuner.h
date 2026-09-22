@@ -38,6 +38,7 @@
 #include <Api/Info/PlatformInfo.h>
 #include <Api/Output/BufferOutputDescriptor.h>
 #include <Api/Output/KernelResult.h>
+#include <Api/Objective/TuningObjective.h>
 
 // Tuner customization
 #include <Api/Searcher/Searcher.h>
@@ -852,6 +853,27 @@ public:
       * @param searcher Searcher which decides which kernel configuration will be launched next. See Searcher for more information.
       */
     void SetSearcher(const KernelId id, std::unique_ptr<Searcher> searcher);
+
+    /** @fn void SetTuningObjective(const KernelId id, std::unique_ptr<TuningObjective> objective)
+      * Sets the objective used to rank valid tuning results for the specified kernel. The default objective minimizes duration.
+      * The objective must be set before tuning begins. Setting it clears initialized configuration data for the kernel.
+      * @param id Id of kernel for which the objective will be set.
+      * @param objective Objective which assigns a lower-is-better score to kernel results.
+      */
+    void SetTuningObjective(const KernelId id, std::unique_ptr<TuningObjective> objective);
+
+    /** @fn void SetPerformanceEnergyWeights(const KernelId id, const double performanceWeight,
+      * const double energyWeight, const double referenceDuration, const double referenceEnergy)
+      * Convenience wrapper that installs a WeightedEnergyPerformanceObjective for the kernel.
+      * Weights are normalized to sum to 1. Reference duration is in nanoseconds; reference energy is in joules.
+      * @param id Id of kernel for which the objective will be set.
+      * @param performanceWeight Relative weight for normalized duration.
+      * @param energyWeight Relative weight for normalized energy.
+      * @param referenceDuration Positive reference duration in nanoseconds.
+      * @param referenceEnergy Positive reference energy in joules.
+      */
+    void SetPerformanceEnergyWeights(const KernelId id, const double performanceWeight, const double energyWeight,
+        const double referenceDuration, const double referenceEnergy);
 
     /** @fn void SetProfileBasedSearcher(const KernelId id, const std::string& modelPath, const bool useBuiltinModule = true, const uint batchSize = 5, const uint neighborSize = 100, const uint randomSize = 10)
       * Sets profile-based searcher to be used during kernel tuning. This is special method for profile-based searcher, for other searchers, use SetSearcher.

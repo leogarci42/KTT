@@ -1,5 +1,5 @@
+#include <Api/KttException.h>
 #include <Api/Output/KernelResult.h>
-#include "KernelResult.h"
 
 namespace ktt
 {
@@ -369,7 +369,8 @@ void KernelResult::CopyProfilingTimes(const KernelResult& originalResult)
 {
     //copy kernel duration, kernel overhead and compilation overhead from the first pass of the kernel into the results of the final pass
     //this ensures that the output files contain the actual kernel duration and compilation overhead
-    for (size_t i = 0; i < m_Results.size(); i++) {
+    const size_t count = std::min(m_Results.size(), originalResult.m_Results.size());
+    for (size_t i = 0; i < count; i++) {
         m_Results[i].SetDurationData(
             originalResult.m_Results[i].GetDuration(),
             originalResult.m_Results[i].GetOverhead(),
@@ -393,19 +394,27 @@ void KernelResult::CopyProfilingTimes(const KernelResult& originalResult)
 
 void KernelResult::TransferPowerData(const KernelResult& previousResult) 
 {
-    int size = m_Results.size();
-    int prevSize = previousResult.GetResults().size();
+    const size_t size = m_Results.size();
+    const size_t prevSize = previousResult.GetResults().size();
     if (size < prevSize)
-       for (int i = size; i < prevSize; i++)
-           m_Results.push_back(previousResult.GetResults()[i]);
-    for (int i = 0; i < prevSize; i++) {
+    {
+        for (size_t i = size; i < prevSize; i++)
+        {
+            m_Results.push_back(previousResult.GetResults()[i]);
+        }
+    }
+    const size_t count = std::min(m_Results.size(), prevSize);
+    for (size_t i = 0; i < count; i++) {
         if (previousResult.GetResults()[i].HasPowerData())
             m_Results[i].SetPowerUsage(
                 previousResult.GetResults()[i].GetPowerUsage());
-	if (previousResult.GetResults()[i].HasTemperatureData())
+        if (previousResult.GetResults()[i].HasEnergyData())
+            m_Results[i].SetEnergyConsumption(
+                previousResult.GetResults()[i].GetEnergyConsumption());
+        if (previousResult.GetResults()[i].HasTemperatureData())
             m_Results[i].SetTemperature(
                 previousResult.GetResults()[i].GetTemperature());
-	if (previousResult.GetResults()[i].HasSMFrequencyData())
+        if (previousResult.GetResults()[i].HasSMFrequencyData())
             m_Results[i].SetSMFrequency(
                 previousResult.GetResults()[i].GetSMFrequency());
         if (previousResult.GetResults()[i].HasMemoryFrequencyData())
@@ -415,6 +424,26 @@ void KernelResult::TransferPowerData(const KernelResult& previousResult)
             m_Results[i].SetFanSpeed(
                 previousResult.GetResults()[i].GetFanSpeed());
     }
+}
+
+void KernelResult::SetObjectiveMetadata(const ObjectiveMetadata& metadata)
+{
+    m_ObjectiveMetadata = metadata;
+}
+
+bool KernelResult::HasObjectiveMetadata() const
+{
+    return m_ObjectiveMetadata.has_value();
+}
+
+const ObjectiveMetadata& KernelResult::GetObjectiveMetadata() const
+{
+    if (!HasObjectiveMetadata())
+    {
+        throw KttException("Objective metadata can only be retrieved after prior check that it exists");
+    }
+
+    return m_ObjectiveMetadata.value();
 }
 
 } // namespace ktt

@@ -93,6 +93,8 @@ std::string ParameterValueTypeToString(const ParameterValueType type)
         return "Bool";
     case ParameterValueType::String:
         return "String";
+    case ParameterValueType::CompilerParameter:
+        return "CompilerParameter";
     default:
         KttError("Unhandled value");
         return "";
@@ -239,6 +241,10 @@ ParameterValueType ParameterValueTypeFromString(const std::string& string)
     {
         return ParameterValueType::String;
     }
+    else if (string == "CompilerParameter")
+    {
+        return ParameterValueType::CompilerParameter;
+    }
 
     KttError("Invalid string value");
     return ParameterValueType::Int;
@@ -350,6 +356,9 @@ void AppendPair(pugi::xml_node parent, const ParameterPair& pair)
     case ParameterValueType::String:
         value.set_value(pair.GetString().c_str());
         break;
+    case ParameterValueType::CompilerParameter:
+        value.set_value(pair.GetValueString().c_str());
+        break;
     default:
         KttError("Unhandled parameter value type");
     }
@@ -393,6 +402,19 @@ ParameterPair ParsePair(const pugi::xml_node node)
     {
         const std::string valueString = value.as_string();
         pair = ParameterPair(name, valueString);
+        break;
+    }
+    case ParameterValueType::CompilerParameter:
+    {
+        const std::string valueString = value.as_string();
+        if (valueString == "set" || valueString == "notSet")
+        {
+            pair = ParameterPair(name, valueString == "set", true);
+        }
+        else
+        {
+            pair = ParameterPair(name, valueString, true);
+        }
         break;
     }
     default:
@@ -584,6 +606,10 @@ void AppendComputationResult(pugi::xml_node parent, const ComputationResult& res
     if (result.HasPowerData())
     {
         node.append_attribute("PowerUsage").set_value(result.GetPowerUsage());
+    }
+
+    if (result.HasEnergyData() || result.HasPowerData())
+    {
         node.append_attribute("EnergyConsumption").set_value(result.GetEnergyConsumption(), xmlFloatingPointPrecision);
     }
 
@@ -657,6 +683,13 @@ ComputationResult ParseComputationResult(const pugi::xml_node node)
         result.SetPowerUsage(powerUsageValue);
     }
 
+    const auto energyConsumption = node.attribute("EnergyConsumption");
+
+    if (!energyConsumption.empty())
+    {
+        result.SetEnergyConsumption(energyConsumption.as_double());
+    }
+
     const auto temperature = node.attribute("Temperature");
 
     if (!temperature.empty())
@@ -687,6 +720,13 @@ ComputationResult ParseComputationResult(const pugi::xml_node node)
     {
         const int32_t fanSpeedValue = fanSpeed.as_int();
         result.SetFanSpeed(fanSpeedValue);
+    }
+
+    const auto durationStdev = node.attribute("DurationStdev");
+
+    if (!durationStdev.empty())
+    {
+        result.SetDurationStdev(time.ConvertToNanosecondsDouble(durationStdev.as_double()));
     }
 
     return result;
@@ -720,6 +760,38 @@ void AppendKernelResult(pugi::xml_node parent, const KernelResult& result)
         time.ConvertFromNanosecondsDouble(result.GetPreciseMeasurementOverhead()),
         xmlFloatingPointPrecision);
     AppendConfiguration(node, result.GetConfiguration());
+
+    if (result.HasObjectiveMetadata())
+    {
+        const auto& objective = result.GetObjectiveMetadata();
+        pugi::xml_node objectiveNode = node.append_child("Objective");
+        objectiveNode.append_attribute("Name").set_value(objective.name.c_str());
+        objectiveNode.append_attribute("Score").set_value(objective.score, xmlFloatingPointPrecision);
+
+        if (objective.performanceWeight.has_value())
+        {
+            objectiveNode.append_attribute("PerformanceWeight").set_value(objective.performanceWeight.value(),
+                xmlFloatingPointPrecision);
+        }
+
+        if (objective.energyWeight.has_value())
+        {
+            objectiveNode.append_attribute("EnergyWeight").set_value(objective.energyWeight.value(),
+                xmlFloatingPointPrecision);
+        }
+
+        if (objective.referenceDuration.has_value())
+        {
+            objectiveNode.append_attribute("ReferenceDuration").set_value(objective.referenceDuration.value(),
+                xmlFloatingPointPrecision);
+        }
+
+        if (objective.referenceEnergy.has_value())
+        {
+            objectiveNode.append_attribute("ReferenceEnergy").set_value(objective.referenceEnergy.value(),
+                xmlFloatingPointPrecision);
+        }
+    }
 
     pugi::xml_node computationResults = node.append_child("ComputationResults");
 
@@ -768,6 +840,37 @@ KernelResult ParseKernelResult(const pugi::xml_node node)
     const double preciseMeasurementOverhead = node.attribute("PreciseMeasurementOverhead").as_double();
     const Nanoseconds preciseMeasurementOverheadNs = time.ConvertToNanosecondsDouble(preciseMeasurementOverhead);
     result.SetPreciseMeasurementOverhead(preciseMeasurementOverheadNs);
+
+    const pugi::xml_node objectiveNode = node.child("Objective");
+
+    if (objectiveNode)
+    {
+        ObjectiveMetadata metadata;
+        metadata.name = objectiveNode.attribute("Name").value();
+        metadata.score = objectiveNode.attribute("Score").as_double();
+
+        if (const auto attribute = objectiveNode.attribute("PerformanceWeight"))
+        {
+            metadata.performanceWeight = attribute.as_double();
+        }
+
+        if (const auto attribute = objectiveNode.attribute("EnergyWeight"))
+        {
+            metadata.energyWeight = attribute.as_double();
+        }
+
+        if (const auto attribute = objectiveNode.attribute("ReferenceDuration"))
+        {
+            metadata.referenceDuration = attribute.as_double();
+        }
+
+        if (const auto attribute = objectiveNode.attribute("ReferenceEnergy"))
+        {
+            metadata.referenceEnergy = attribute.as_double();
+        }
+
+        result.SetObjectiveMetadata(metadata);
+    }
 
     return result;
 }
