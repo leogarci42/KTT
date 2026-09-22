@@ -2,7 +2,7 @@
 
 #include <numeric>
 
-#include <ComputeEngine/Cuda/Nvml/NvmlPowerManager.h>
+#include <ComputeEngine/PowerMeasurement/Nvml/NvmlPowerManager.h>
 #include <ComputeEngine/Cuda/CudaContext.h>
 #include <ComputeEngine/Cuda/CudaUtility.h>
 #include <Utility/Logger/Logger.h>
@@ -15,10 +15,22 @@ NvmlPowerManager::NvmlPowerManager(const CudaContext& context, const DeviceIndex
     m_Context(context),
     m_Pool(1),
     m_StopFlag(true),
-    m_SamplingInterval(static_cast<Nanoseconds>(1.0 / static_cast<double>(samplingFrequency) * 1'000'000'000.0))
+    m_SamplingInterval(static_cast<Nanoseconds>(1.0 / static_cast<double>(samplingFrequency) * 1'000'000'000.0)),
+    m_EnergyCounterAvailable(false)
 {
     CheckError(nvmlInit_v2(), "nvmlInit_v2");
     CheckError(nvmlDeviceGetHandleByIndex(device, &m_Device), "nvmlDeviceGetHandleByIndex");
+
+    unsigned long long energy;
+    const auto energyStatus = nvmlDeviceGetTotalEnergyConsumption(m_Device, &energy);
+    if (energyStatus == NVML_SUCCESS && energy > 0)
+    {
+        m_EnergyCounterAvailable = true;
+    }
+    else if (energyStatus != NVML_ERROR_NOT_SUPPORTED)
+    {
+        CheckError(energyStatus, "nvmlDeviceGetTotalEnergyConsumption");
+    }
     m_PowerSamples.reserve(samplingFrequency);
     m_TempSamples.reserve(samplingFrequency);
     m_SMFreqSamples.reserve(samplingFrequency);
@@ -34,6 +46,16 @@ NvmlPowerManager::~NvmlPowerManager()
 void NvmlPowerManager::StartCollection()
 {
     m_Context.Synchronize();
+
+    if (m_EnergyCounterAvailable)
+    {
+        m_EnergyStart = GetTotalDeviceEnergy();
+    }
+    else
+    {
+        m_EnergyStart.reset();
+    }
+    m_EnergyEnd.reset();
 
     m_PowerSamples.clear();
     m_TempSamples.clear();
@@ -54,6 +76,14 @@ void NvmlPowerManager::EndCollection()
 
     m_StopFlag = true;
     m_Future.wait();
+    if (m_EnergyCounterAvailable)
+    {
+        m_EnergyEnd = GetTotalDeviceEnergy();
+    }
+    else
+    {
+        m_EnergyEnd.reset();
+    }
 }
 
 uint32_t NvmlPowerManager::GetPowerUsage() const
@@ -75,6 +105,21 @@ uint64_t NvmlPowerManager::GetTotalDeviceEnergy() const
     long long unsigned int energy;
     CheckError(nvmlDeviceGetTotalEnergyConsumption(m_Device, &energy), "nvmlDeviceGetTotalEnergyConsumption");
     return energy;
+}
+
+bool NvmlPowerManager::HasEnergyCounter() const
+{
+    return m_EnergyCounterAvailable;
+}
+
+std::optional<double> NvmlPowerManager::GetEnergyConsumption() const
+{
+    if (!m_EnergyStart.has_value() || !m_EnergyEnd.has_value() || m_EnergyEnd.value() <= m_EnergyStart.value())
+    {
+        return std::nullopt;
+    }
+
+    return static_cast<double>(m_EnergyEnd.value() - m_EnergyStart.value()) / 1'000.0;
 }
 
 double NvmlPowerManager::GetTemperature() const
@@ -125,13 +170,11 @@ int32_t NvmlPowerManager::GetFanSpeed() const
         return -1;
     }
 
-    // If first sample is -1, fan speed is not supported by the device
     if (m_FanSpeedSamples[0] == -1)
     {
         return -1;
     }
 
-    // Calculate average of all samples
     const int64_t sum = std::accumulate(m_FanSpeedSamples.cbegin(), m_FanSpeedSamples.cend(), static_cast<int64_t>(0));
     return static_cast<int32_t>(sum / static_cast<int64_t>(m_FanSpeedSamples.size()));
 }
@@ -148,7 +191,6 @@ void NvmlPowerManager::CollectPowerSamples()
     CheckError(nvmlDeviceGetClockInfo(m_Device, NVML_CLOCK_MEM, &initialValue), "nvmlDeviceGetClockInfo");
     m_MemFreqSamples.push_back(initialValue);
 
-    // Get fan speed, handle not supported case
     uint32_t fanSpeed;
     nvmlReturn_t fanResult = nvmlDeviceGetFanSpeed(m_Device, &fanSpeed);
     if (fanResult == NVML_ERROR_NOT_SUPPORTED)
@@ -187,7 +229,6 @@ void NvmlPowerManager::CollectPowerSamples()
 	    m_SMFreqSamples.push_back(smClk);
 	    m_MemFreqSamples.push_back(memClk);
 
-	    // Get fan speed, handle not supported case
 	    uint32_t fanSpeed;
 	    nvmlReturn_t fanResult = nvmlDeviceGetFanSpeed(m_Device, &fanSpeed);
 	    if (fanResult == NVML_ERROR_NOT_SUPPORTED)

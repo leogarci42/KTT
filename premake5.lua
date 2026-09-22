@@ -30,6 +30,10 @@ function linkLibrariesAmd()
     links {"OpenCL"}
     openClProjects = true
     
+    if _OPTIONS["power-usage"] then
+        defines {"KTT_POWER_USAGE_ROCM"}
+        links {"amd_smi"}
+    end
     if _OPTIONS["profiling"] == "gpa" then
         defines {"KTT_PROFILING_GPA"}
         includedirs {"Libraries/GpuPerfApi-3.6/Include"}
@@ -57,19 +61,18 @@ function linkLibrariesAmd()
 end
 
 function linkLibrariesIntel()
-    local path = os.getenv("INTELOCLSDKROOT")
-    
-    if not path then
-        return false
-    end
+    local path = os.getenv("INTELOCLSDKROOT") or "/run/current-system/sw"
     
     defines {"KTT_PLATFORM_INTEL"}
-    includedirs {"$(INTELOCLSDKROOT)/include"}
-        
+    includedirs {path .. "/include"}
+    if _OPTIONS["power-usage"] then
+        defines {"KTT_POWER_USAGE_IGCL"}
+        links {"ze_loader"}
+    end
     if os.target() == "linux" then
-        libdirs {"$(INTELOCLSDKROOT)/lib64"}
+        libdirs {path .. "/lib", path .. "/lib64"}
     else
-        libdirs {"$(INTELOCLSDKROOT)/lib/x64"}
+        libdirs {path .. "/lib/x64"}
     end
     
     if _OPTIONS["no-opencl"] then

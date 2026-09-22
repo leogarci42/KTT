@@ -10,6 +10,10 @@
 #include <nvperf_cuda_host.h>
 #endif // KTT_PROFILING_CUPTI
 
+#if defined(KTT_PROFILING_CUPTI_LEGACY) || defined(KTT_PROFILING_CUPTI) || defined(KTT_POWER_USAGE_NVML)
+#include <cupti.h>
+#endif // KTT_PROFILING_CUPTI_LEGACY || KTT_PROFILING_CUPTI || KTT_POWER_USAGE_NVML
+
 #if defined(KTT_POWER_USAGE_NVML)
 #include <nvml.h>
 #endif // KTT_POWER_USAGE_NVML
@@ -26,10 +30,10 @@ void CheckError(const CUresult value, const std::string& function, const std::st
 void CheckError(const nvrtcResult value, const std::string& function, const std::string& info = "",
     const ExceptionReason reason = ExceptionReason::General);
 
-#if defined(KTT_PROFILING_CUPTI_LEGACY) || defined(KTT_PROFILING_CUPTI)
+#if defined(KTT_PROFILING_CUPTI_LEGACY) || defined(KTT_PROFILING_CUPTI) || defined(KTT_POWER_USAGE_NVML)
 std::string GetEnumName(const CUptiResult value);
 void CheckError(const CUptiResult value, const std::string& function, const std::string& info = "");
-#endif // KTT_PROFILING_CUPTI_LEGACY || KTT_PROFILING_CUPTI
+#endif // KTT_PROFILING_CUPTI_LEGACY || KTT_PROFILING_CUPTI || KTT_POWER_USAGE_NVML
 
 #if defined(KTT_PROFILING_CUPTI)
 std::string GetEnumName(const NVPA_Status value);

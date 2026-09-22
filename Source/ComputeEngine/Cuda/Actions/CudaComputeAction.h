@@ -27,6 +27,7 @@ public:
     void IncreasePreciseMeasurementOverhead(const Nanoseconds overhead);
     void SetComputeId(const KernelComputeId& id);
     void SetPowerUsage(const uint32_t powerUsage);
+    void SetEnergyConsumption(const double energy);
     void SetTemperature(const double temperature);
     void SetSMFrequency(const uint32_t smFrequency);
     void SetMemoryFrequency(const uint32_t memoryFrequency);
@@ -62,6 +63,7 @@ private:
     DimensionVector m_GlobalSize;
     DimensionVector m_LocalSize;
     std::optional<uint32_t> m_PowerUsage;
+    std::optional<double> m_EnergyConsumption;
     std::optional<double> m_Temperature;
     std::optional<uint32_t> m_SMFrequency;
     std::optional<uint32_t> m_MemoryFrequency;

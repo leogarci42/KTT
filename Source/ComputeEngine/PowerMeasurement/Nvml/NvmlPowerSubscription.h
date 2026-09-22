@@ -2,21 +2,23 @@
 
 #if defined(KTT_POWER_USAGE_NVML)
 
+#include <cupti.h>
+
 #include <ComputeEngine/Cuda/CuptiLegacy/CuptiKtt.h>
 
 namespace ktt
 {
 
-class NvmlPowerManager;
+class EnergyTracker;
 
 class NvmlPowerSubscription
 {
 public:
-    explicit NvmlPowerSubscription(NvmlPowerManager& powerManager);
+    explicit NvmlPowerSubscription(EnergyTracker& energyTracker);
     ~NvmlPowerSubscription();
 
 private:
-    NvmlPowerManager& m_PowerManager;
+    EnergyTracker& m_EnergyTracker;
     CUpti_SubscriberHandle m_Subscriber;
 
     static void CUPTIAPI CollectPowerCallback(void* data, CUpti_CallbackDomain domain, CUpti_CallbackId id,

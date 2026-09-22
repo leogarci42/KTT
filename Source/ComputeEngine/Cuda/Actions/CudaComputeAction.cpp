@@ -59,6 +59,11 @@ void CudaComputeAction::SetPowerUsage(const uint32_t powerUsage)
     m_PowerUsage = powerUsage;
 }
 
+void CudaComputeAction::SetEnergyConsumption(const double energy)
+{
+    m_EnergyConsumption = energy;
+}
+
 void CudaComputeAction::SetTemperature(const double temperature)
 {
     m_Temperature = temperature;
@@ -171,6 +176,11 @@ ComputationResult CudaComputeAction::GenerateResult() const
     if (m_PowerUsage.has_value())
     {
         result.SetPowerUsage(m_PowerUsage.value());
+    }
+
+    if (m_EnergyConsumption.has_value())
+    {
+        result.SetEnergyConsumption(m_EnergyConsumption.value());
     }
 
     if (m_Temperature.has_value())

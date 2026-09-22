@@ -4,10 +4,12 @@
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <vector>
 #include <ctpl_stl.h>
 #include <nvml.h>
 
+#include <ComputeEngine/Power/EnergyTracker.h>
 #include <KttTypes.h>
 
 namespace ktt
@@ -15,21 +17,22 @@ namespace ktt
 
 class CudaContext;
 
-class NvmlPowerManager
+class NvmlPowerManager final : public EnergyTracker
 {
 public:
-    // Note that sampling frequency over 300 will cause large variance in number of collected samples due to driver overhead
     explicit NvmlPowerManager(const CudaContext& context, const DeviceIndex device, const uint32_t samplingFrequency = 100);
     ~NvmlPowerManager();
 
-    void StartCollection();
-    void EndCollection();
-    uint32_t GetPowerUsage() const;
+    void StartCollection() override;
+    void EndCollection() override;
+    uint32_t GetPowerUsage() const override;
     uint64_t GetTotalDeviceEnergy() const;
-    double GetTemperature() const;
-    uint32_t GetSMFrequency() const;
-    uint32_t GetMemoryFrequency() const;
-    int32_t GetFanSpeed() const;
+    double GetTemperature() const override;
+    uint32_t GetSMFrequency() const override;
+    uint32_t GetMemoryFrequency() const override;
+    int32_t GetFanSpeed() const override;
+    bool HasEnergyCounter() const override;
+    std::optional<double> GetEnergyConsumption() const override;
 
 private:
     const CudaContext& m_Context;
@@ -43,6 +46,9 @@ private:
     std::vector<uint32_t> m_MemFreqSamples;
     std::vector<int32_t> m_FanSpeedSamples;
     Nanoseconds m_SamplingInterval;
+    std::optional<uint64_t> m_EnergyStart;
+    std::optional<uint64_t> m_EnergyEnd;
+    bool m_EnergyCounterAvailable;
 
     void CollectPowerSamples();
 };

@@ -17,6 +17,7 @@
 #include <ComputeEngine/Cuda/CudaStream.h>
 #include <ComputeEngine/ComputeEngine.h>
 #include <ComputeEngine/EngineConfiguration.h>
+#include <ComputeEngine/Power/EnergyTracker.h>
 #include <Utility/IdGenerator.h>
 #include <Utility/LruCache.h>
 
@@ -27,10 +28,6 @@
 #include <ComputeEngine/Cuda/Cupti/CuptiMetricInterface.h>
 #include <ComputeEngine/Cuda/Cupti/CuptiProfiler.h>
 #endif // KTT_PROFILING_CUPTI
-
-#ifdef KTT_POWER_USAGE_NVML
-#include <ComputeEngine/Cuda/Nvml/NvmlPowerManager.h>
-#endif // KTT_POWER_USAGE_NVML
 
 namespace ktt
 {
@@ -129,7 +126,7 @@ private:
 #endif // KTT_PROFILING_CUPTI
 
 #ifdef KTT_POWER_USAGE_NVML
-    std::unique_ptr<NvmlPowerManager> m_PowerManager;
+    std::unique_ptr<EnergyTracker> m_PowerManager;
 #endif // KTT_POWER_USAGE_NVML
 
     std::shared_ptr<CudaKernel> LoadKernel(const KernelComputeData& data);

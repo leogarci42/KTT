@@ -53,7 +53,7 @@ void CheckError(const nvrtcResult value, const std::string& function, const std:
     throw KttException(message, reason);
 }
 
-#if defined(KTT_PROFILING_CUPTI_LEGACY) || defined(KTT_PROFILING_CUPTI)
+#if defined(KTT_PROFILING_CUPTI_LEGACY) || defined(KTT_PROFILING_CUPTI) || defined(KTT_POWER_USAGE_NVML)
 
 std::string GetEnumName(const CUptiResult value)
 {
@@ -79,7 +79,7 @@ void CheckError(const CUptiResult value, const std::string& function, const std:
     throw KttException(message);
 }
 
-#endif // KTT_PROFILING_CUPTI_LEGACY || KTT_PROFILING_CUPTI
+#endif // KTT_PROFILING_CUPTI_LEGACY || KTT_PROFILING_CUPTI || KTT_POWER_USAGE_NVML
 
 #if defined(KTT_PROFILING_CUPTI)
 

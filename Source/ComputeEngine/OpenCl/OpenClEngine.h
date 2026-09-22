@@ -5,6 +5,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <string>
 #include <vector>
 
 #include <Api/ComputeApiInitializer.h>
@@ -19,6 +21,14 @@
 #include <ComputeEngine/EngineConfiguration.h>
 #include <Utility/IdGenerator.h>
 #include <Utility/LruCache.h>
+
+#if defined(KTT_POWER_USAGE_ROCM)
+    #include <ComputeEngine/PowerMeasurement/AmdSmi/AmdSmiPowerManager.h>
+#endif
+
+#if defined(KTT_POWER_USAGE_IGCL)
+    #include <ComputeEngine/PowerMeasurement/Igcl/IgclPowerManager.h>
+#endif
 
 #if defined(KTT_PROFILING_GPA) || defined(KTT_PROFILING_GPA_LEGACY)
 #include <ComputeEngine/OpenCl/Gpa/GpaContext.h>
@@ -114,11 +124,20 @@ private:
     std::map<ComputeActionId, std::unique_ptr<OpenClComputeAction>> m_ComputeActions;
     std::map<TransferActionId, std::unique_ptr<OpenClTransferAction>> m_TransferActions;
 
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
+    std::unique_ptr<EnergyTracker> m_PowerManager;
+    std::set<ComputeActionId> m_PowerMeasuredActions;
+#endif
+
 #if defined(KTT_PROFILING_GPA) || defined(KTT_PROFILING_GPA_LEGACY)
     std::unique_ptr<GpaInterface> m_GpaInterface;
     std::unique_ptr<GpaContext> m_GpaContext;
     std::map<KernelComputeId, std::unique_ptr<GpaInstance>> m_GpaInstances;
 #endif // KTT_PROFILING_GPA || KTT_PROFILING_GPA_LEGACY
+
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
+    void InitializePowerManager(const std::string& vendor);
+#endif
 
     std::shared_ptr<OpenClKernel> LoadKernel(const KernelComputeData& data);
     void SetKernelArguments(OpenClKernel& kernel, const std::vector<KernelArgument*> arguments);

@@ -78,32 +78,8 @@ OpenClEngine::OpenClEngine(const PlatformIndex platformIndex, const DeviceIndex 
 
     m_DeviceInfo = GetDeviceInfo(m_PlatformIndex)[m_DeviceIndex];
 
-#if defined(KTT_POWER_USAGE_ROCM)
-    const std::string vendor = platform.GetInfo().GetVendor();
-    if (vendor.find("AMD") != std::string::npos || vendor.find("Advanced Micro Devices") != std::string::npos)
-    {
-        try
-        {
-            m_PowerManager = std::make_unique<RocmPowerManager>(*m_Context, m_DeviceIndex);
-        }
-        catch (const KttException& exception)
-        {
-            Logger::LogWarning(std::string("Failed to initialize power measurement, continuing without it: ") + exception.what());
-        }
-    }
-#elif defined(KTT_POWER_USAGE_IGCL)
-    const std::string vendor = platform.GetInfo().GetVendor();
-    if (vendor.find("Intel") != std::string::npos)
-    {
-        try
-        {
-            m_PowerManager = std::make_unique<IgclPowerManager>(*m_Context, m_DeviceIndex);
-        }
-        catch (const KttException& exception)
-        {
-            Logger::LogWarning(std::string("Failed to initialize power measurement, continuing without it: ") + exception.what());
-        }
-    }
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
+    InitializePowerManager(platform.GetInfo().GetVendor());
 #endif
 
 #if defined(KTT_PROFILING_GPA) || defined(KTT_PROFILING_GPA_LEGACY)
@@ -178,9 +154,21 @@ OpenClEngine::OpenClEngine(const ComputeApiInitializer& initializer, std::vector
 
     m_DeviceInfo = GetDeviceInfo(m_PlatformIndex)[m_DeviceIndex];
 
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
+    InitializePowerManager(platform.GetInfo().GetVendor());
+#endif
+
+#if defined(KTT_PROFILING_GPA) || defined(KTT_PROFILING_GPA_LEGACY)
+    InitializeGpa();
+#endif // KTT_PROFILING_GPA || KTT_PROFILING_GPA_LEGACY
+}
+
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
+void OpenClEngine::InitializePowerManager(const std::string& vendor)
+{
+    // Each backend is selected by platform vendor independently, so combined
+    // builds can serve AMD (ROCm/AMD-SMI) and Intel (Level Zero Sysman) devices.
 #if defined(KTT_POWER_USAGE_ROCM)
-    // Only initialize ROCm power manager for AMD platforms
-    const std::string vendor = platform.GetInfo().GetVendor();
     if (vendor.find("AMD") != std::string::npos || vendor.find("Advanced Micro Devices") != std::string::npos)
     {
         try
@@ -192,8 +180,8 @@ OpenClEngine::OpenClEngine(const ComputeApiInitializer& initializer, std::vector
             Logger::LogWarning(std::string("Failed to initialize power measurement, continuing without it: ") + exception.what());
         }
     }
-#elif defined(KTT_POWER_USAGE_IGCL)
-    const std::string vendor = platform.GetInfo().GetVendor();
+#endif
+#if defined(KTT_POWER_USAGE_IGCL)
     if (vendor.find("Intel") != std::string::npos)
     {
         try
@@ -207,10 +195,16 @@ OpenClEngine::OpenClEngine(const ComputeApiInitializer& initializer, std::vector
     }
 #endif
 
-#if defined(KTT_PROFILING_GPA) || defined(KTT_PROFILING_GPA_LEGACY)
-    InitializeGpa();
-#endif // KTT_PROFILING_GPA || KTT_PROFILING_GPA_LEGACY
+    if (m_PowerManager != nullptr)
+    {
+        Logger::LogInfo("Power measurement initialized for vendor: " + vendor);
+    }
+    else
+    {
+        Logger::LogDebug("Power measurement unavailable for vendor: " + vendor + ", continuing without it");
+    }
 }
+#endif // KTT_POWER_USAGE_ROCM || KTT_POWER_USAGE_IGCL
 
 OpenClEngine::~OpenClEngine()
 {

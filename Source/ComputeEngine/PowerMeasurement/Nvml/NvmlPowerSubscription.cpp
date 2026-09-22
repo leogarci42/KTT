@@ -1,8 +1,8 @@
 #if defined(KTT_POWER_USAGE_NVML)
 
-#include <ComputeEngine/Cuda/Nvml/NvmlPowerManager.h>
-#include <ComputeEngine/Cuda/Nvml/NvmlPowerSubscription.h>
+#include <ComputeEngine/PowerMeasurement/Nvml/NvmlPowerSubscription.h>
 #include <ComputeEngine/Cuda/CudaContext.h>
+#include <ComputeEngine/Power/EnergyTracker.h>
 #include <ComputeEngine/Cuda/CudaUtility.h>
 #include <Utility/ErrorHandling/Assert.h>
 #include <Utility/Logger/Logger.h>
@@ -10,11 +10,11 @@
 namespace ktt
 {
 
-NvmlPowerSubscription::NvmlPowerSubscription(NvmlPowerManager& powerManager) :
-    m_PowerManager(powerManager)
+NvmlPowerSubscription::NvmlPowerSubscription(EnergyTracker& energyTracker) :
+    m_EnergyTracker(energyTracker)
 {
     Logger::LogDebug("Activating power data collection subscription");
-    CheckError(cuptiSubscribe(&m_Subscriber, (CUpti_CallbackFunc)NvmlPowerSubscription::CollectPowerCallback, &powerManager),
+    CheckError(cuptiSubscribe(&m_Subscriber, (CUpti_CallbackFunc)NvmlPowerSubscription::CollectPowerCallback, &energyTracker),
         "cuptiSubscribe");
     CheckError(cuptiEnableCallback(1, m_Subscriber, CUPTI_CB_DOMAIN_DRIVER_API, CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel),
         "cuptiEnableCallback");
@@ -30,15 +30,15 @@ void NvmlPowerSubscription::CollectPowerCallback(void* data, [[maybe_unused]]  C
     [[maybe_unused]] CUpti_CallbackId id, const CUpti_CallbackData* info)
 {
     KttAssert(id == CUPTI_DRIVER_TRACE_CBID_cuLaunchKernel, "Unexpected callback id was passed into power info collection function");
-    auto& powerManager = *reinterpret_cast<NvmlPowerManager*>(data);
+    auto& energyTracker = *reinterpret_cast<EnergyTracker*>(data);
 
     if (info->callbackSite == CUPTI_API_ENTER)
     {
-        powerManager.StartCollection();
+        energyTracker.StartCollection();
     }
     else if (info->callbackSite == CUPTI_API_EXIT)
     {
-        powerManager.EndCollection();
+        energyTracker.EndCollection();
     }
 }
 
