@@ -41,6 +41,13 @@ public:
       */
     ComputationResult(const ComputationResult& other);
 
+    /** @fn ComputationResult(ComputationResult&& other) noexcept
+      * Move constructor. Transfers compilation/profiling data ownership
+      * without allocation; the source is left in a valid empty state.
+      * @param other Result from which the data will be moved.
+      */
+    ComputationResult(ComputationResult&& other) noexcept;
+
     /** @fn void SetDurationData(const Nanoseconds duration, const Nanoseconds overhead)
       * Fills duration data for the result.
       * @param duration Raw kernel duration, usually reported by the underlying compute API.
@@ -76,6 +83,12 @@ public:
       */
     void SetPowerUsage(const uint32_t powerUsage);
 
+    /** @fn void SetMeasurementWindow(const Nanoseconds measurementWindow)
+      * Sets the steady-clock window over which power and energy were sampled.
+      * @param measurementWindow Measurement window in nanoseconds.
+      */
+    void SetMeasurementWindow(const Nanoseconds measurementWindow);
+
     /** @fn void SetEnergyConsumption(const double energy)
       * Sets directly measured energy consumption in joules.
       * @param energy Energy consumed by the computation in joules.
@@ -106,6 +119,12 @@ public:
       */
     void SetFanSpeed(const int32_t fanSpeed);
 
+    /** @fn void SetFanSpeedPercent(const double fanSpeedPercent)
+      * Fills measured fan speed percentage for the result.
+      * @param fanSpeedPercent Fan speed percentage in the range 0 to 100.
+      */
+    void SetFanSpeedPercent(const double fanSpeedPercent);
+
     /** @fn void SetDurationStdev(const double durationStdev)
       * Fills duration standard deviation for the result.
       * @param durationStdev Standard deviation of kernel duration samples in nanoseconds.
@@ -135,6 +154,18 @@ public:
       * @return Kernel duration.
       */
     Nanoseconds GetDuration() const;
+
+    /** @fn bool HasMeasurementWindow() const
+      * Checks whether the result contains a power/energy measurement window.
+      * @return True when a positive measurement window is available.
+      */
+    bool HasMeasurementWindow() const;
+
+    /** @fn Nanoseconds GetMeasurementWindow() const
+      * Returns the steady-clock window over which power and energy were sampled.
+      * @return Measurement window in nanoseconds.
+      */
+    Nanoseconds GetMeasurementWindow() const;
 
     /** @fn Nanoseconds GetOverhead() const
       * Returns overhead related to kernel launch such as kernel function compilation and profiling data collection.
@@ -227,6 +258,12 @@ public:
       */
     bool HasFanSpeedData() const;
 
+    /** @fn bool HasFanSpeedPercentData() const
+      * Checks whether result contains valid fan speed percentage data.
+      * @return True if fan speed percentage data is available. False otherwise.
+      */
+    bool HasFanSpeedPercentData() const;
+
     /** @fn uint32_t GetPowerUsage() const
       * Retrieves average power usage in milliwats. Should only be called after prior check for valid data.
       * @return Average power usage in milliwats.
@@ -257,11 +294,29 @@ public:
       */
     int32_t GetFanSpeed() const;
 
+    /** @fn double GetFanSpeedPercent() const
+      * Retrieves average fan speed percentage. Should only be called after prior check for valid data.
+      * @return Average fan speed percentage in the range 0 to 100.
+      */
+    double GetFanSpeedPercent() const;
+
     /** @fn double GetEnergyConsumption() const
       * Retrieves total energy consumption in joules. Should only be called after prior check for valid data.
+      * Power-derived results use the measurement window when available, otherwise the raw kernel
+      * duration for backward compatibility.
       * @return Total energy consumption in joules.
       */
     double GetEnergyConsumption() const;
+
+    /** @fn double GetEnergyConsumption(const Nanoseconds totalDuration) const
+      * Retrieves total energy consumption in joules using the given duration as the time base
+      * for power-derived results (direct energy measurements ignore the argument).
+      * Prefer this overload when the surrounding kernel result carries extra (launcher)
+      * duration so that energy and duration terms share the same time base.
+      * @param totalDuration Duration base in nanoseconds for power-to-energy conversion.
+      * @return Total energy consumption in joules.
+      */
+    double GetEnergyConsumption(const Nanoseconds totalDuration) const;
 
     /** @fn bool HasDurationStdevData() const
       * Checks whether result contains valid duration standard deviation data.
@@ -281,6 +336,13 @@ public:
       */
     ComputationResult& operator=(const ComputationResult& other);
 
+    /** @fn ComputationResult& operator=(ComputationResult&& other) noexcept
+      * Move assignment operator. Transfers ownership without allocation;
+      * safe under self-move.
+      * @param other Result from which the data will be moved.
+      */
+    ComputationResult& operator=(ComputationResult&& other) noexcept;
+
 private:
     std::string m_KernelFunction;
     DimensionVector m_GlobalSize;
@@ -293,11 +355,13 @@ private:
     std::unique_ptr<KernelCompilationData> m_CompilationData;
     std::unique_ptr<KernelProfilingData> m_ProfilingData;
     std::optional<uint32_t> m_PowerUsage;
+    std::optional<Nanoseconds> m_MeasurementWindow;
     std::optional<double> m_EnergyConsumption;
     std::optional<double> m_Temperature;
     std::optional<uint32_t> m_SMFrequency;
     std::optional<uint32_t> m_MemFrequency;
     std::optional<int32_t> m_FanSpeed;
+    std::optional<double> m_FanSpeedPercent;
     std::optional<double> m_DurationStdev;
 };
 

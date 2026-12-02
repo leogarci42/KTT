@@ -2,6 +2,7 @@
 #include <limits>
 #include <string>
 
+#include <Api/KttException.h>
 #include <Api/Searcher/McmcSearcher.h>
 #include <Utility/Logger/Logger.h>
 
@@ -16,8 +17,9 @@ McmcSearcher::McmcSearcher(const KernelConfiguration& start) :
     m_CurrentState(0),
     m_Boot(0),
     m_BestScore(std::numeric_limits<double>::max()),
+    m_LastObjectiveValue(std::numeric_limits<double>::infinity()),
     m_Start(start),
-    m_Generator(static_cast<unsigned int>(std::chrono::system_clock::now().time_since_epoch().count())),
+    m_Generator(static_cast<std::mt19937_64::result_type>(std::chrono::system_clock::now().time_since_epoch().count())),
     m_ProbabilityDistribution(0.0, 1.0)
 {}
 
@@ -27,7 +29,15 @@ McmcSearcher::McmcSearcher([[maybe_unused]] const std::vector<double>& start) :
 
 void McmcSearcher::OnInitialize()
 {
-    m_IntDistribution = std::uniform_int_distribution<size_t>(0, GetConfigurationsCount() - 1);
+    const uint64_t configurationCount = GetConfigurationsCount();
+
+    if (configurationCount == 0)
+    {
+        throw KttException("MCMC searcher cannot be initialized with an empty configuration space");
+    }
+
+    m_Scores.assign(static_cast<size_t>(configurationCount), std::numeric_limits<double>::max());
+    m_IntDistribution = std::uniform_int_distribution<size_t>(0, static_cast<size_t>(configurationCount) - 1);
     size_t initialState = 0;
 
     if (m_Start.IsValid())
@@ -53,6 +63,7 @@ void McmcSearcher::OnReset()
     m_CurrentState = 0;
     m_Boot = 0;
     m_BestScore = std::numeric_limits<double>::max();
+    m_LastObjectiveValue = std::numeric_limits<double>::infinity();
     m_Scores.clear();
 }
 
@@ -70,22 +81,13 @@ bool McmcSearcher::CalculateNextConfiguration([[maybe_unused]] const KernelResul
 {
     ++m_VisitedStatesCount;
 
+    m_LastObjectiveValue = objectiveValue;
     m_Scores[m_Index] = objectiveValue;
 
     // boot-up, sweeps randomly across bootIterations states and sets
     // origin of MCMC to the best state
     if (m_Boot > 0) 
     {
-        if (m_Scores.find(m_CurrentState) == m_Scores.cend())
-        {
-            m_Scores[m_CurrentState] = std::numeric_limits<double>::max();
-        }
-
-        if (m_Scores.find(m_OriginState) == m_Scores.cend())
-        {
-            m_Scores[m_OriginState] = std::numeric_limits<double>::max();
-        }
-
         if (m_Scores[m_CurrentState] <= m_Scores[m_OriginState])
         {            
             m_OriginState = m_CurrentState;
@@ -110,17 +112,8 @@ bool McmcSearcher::CalculateNextConfiguration([[maybe_unused]] const KernelResul
         return true;
     }
 
-    // acceptation of a new state
-    if (m_Scores.find(m_CurrentState) == m_Scores.cend())
-    {
-        m_Scores[m_CurrentState] = std::numeric_limits<double>::max();
-    }
-
-    if (m_Scores.find(m_OriginState) == m_Scores.cend())
-    {
-        m_Scores[m_OriginState] = std::numeric_limits<double>::max();
-    }
-
+    // acceptation of a new state (unexplored states keep the max sentinel
+    // assigned at initialization, so no lookup-or-insert is needed)
     const double currentScore = m_Scores[m_CurrentState];
     const double originScore = m_Scores[m_OriginState];
     const bool randomEscape = m_ProbabilityDistribution(m_Generator) < m_EscapeProbability;
@@ -164,6 +157,7 @@ bool McmcSearcher::CalculateNextConfiguration([[maybe_unused]] const KernelResul
     std::vector<KernelConfiguration> neighbourConfigurations = GetNeighbourConfigurations(GetConfiguration(m_OriginState),
         m_MaximumDifferences, std::numeric_limits<size_t>::max());
     std::vector<size_t> neighbours;
+    neighbours.reserve(neighbourConfigurations.size());
 
     for (const auto& neighbour : neighbourConfigurations)
     {
@@ -189,8 +183,8 @@ bool McmcSearcher::CalculateNextConfiguration([[maybe_unused]] const KernelResul
     Logger::LogDebug("MCMC step " + std::to_string(m_VisitedStatesCount) + ", choosing randomly one of "
         + std::to_string(neighbours.size()) + " neighbours");
 
-    // select a random neighbour state
-    m_CurrentState = neighbours.at(m_IntDistribution(m_Generator) % neighbours.size());
+    std::uniform_int_distribution<size_t> neighbourDistribution(0, neighbours.size() - 1);
+    m_CurrentState = neighbours[neighbourDistribution(m_Generator)];
     m_Index = m_CurrentState;
     return true;
 }

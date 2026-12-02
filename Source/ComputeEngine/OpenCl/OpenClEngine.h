@@ -19,16 +19,11 @@
 #include <ComputeEngine/OpenCl/OpenClKernel.h>
 #include <ComputeEngine/ComputeEngine.h>
 #include <ComputeEngine/EngineConfiguration.h>
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_LEVEL_ZERO) || defined(KTT_POWER_USAGE_HWMON)
+#include <ComputeEngine/Power/PowerManagerFactory.h>
+#endif // KTT_POWER_USAGE_ROCM || KTT_POWER_USAGE_LEVEL_ZERO || KTT_POWER_USAGE_HWMON
 #include <Utility/IdGenerator.h>
 #include <Utility/LruCache.h>
-
-#if defined(KTT_POWER_USAGE_ROCM)
-    #include <ComputeEngine/PowerMeasurement/AmdSmi/AmdSmiPowerManager.h>
-#endif
-
-#if defined(KTT_POWER_USAGE_IGCL)
-    #include <ComputeEngine/PowerMeasurement/Igcl/IgclPowerManager.h>
-#endif
 
 #if defined(KTT_PROFILING_GPA) || defined(KTT_PROFILING_GPA_LEGACY)
 #include <ComputeEngine/OpenCl/Gpa/GpaContext.h>
@@ -38,6 +33,8 @@
 
 namespace ktt
 {
+
+class OpenClPlatform;
 
 class OpenClEngine : public ComputeEngine
 {
@@ -124,7 +121,7 @@ private:
     std::map<ComputeActionId, std::unique_ptr<OpenClComputeAction>> m_ComputeActions;
     std::map<TransferActionId, std::unique_ptr<OpenClTransferAction>> m_TransferActions;
 
-#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_LEVEL_ZERO) || defined(KTT_POWER_USAGE_HWMON)
     std::unique_ptr<EnergyTracker> m_PowerManager;
     std::set<ComputeActionId> m_PowerMeasuredActions;
 #endif
@@ -134,10 +131,6 @@ private:
     std::unique_ptr<GpaContext> m_GpaContext;
     std::map<KernelComputeId, std::unique_ptr<GpaInstance>> m_GpaInstances;
 #endif // KTT_PROFILING_GPA || KTT_PROFILING_GPA_LEGACY
-
-#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
-    void InitializePowerManager(const std::string& vendor);
-#endif
 
     std::shared_ptr<OpenClKernel> LoadKernel(const KernelComputeData& data);
     void SetKernelArguments(OpenClKernel& kernel, const std::vector<KernelArgument*> arguments);
@@ -152,6 +145,10 @@ private:
     void InitializeProfiling(const KernelComputeId& id);
     void FillProfilingData(const KernelComputeId& id, ComputationResult& result);
 #endif // KTT_PROFILING_GPA || KTT_PROFILING_GPA_LEGACY
+
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_LEVEL_ZERO) || defined(KTT_POWER_USAGE_HWMON)
+    PowerManagerFactory::VendorInfo DetectVendorInfo(const OpenClPlatform& platform) const;
+#endif
 };
 
 } // namespace ktt

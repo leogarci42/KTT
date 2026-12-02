@@ -20,3 +20,8 @@
 #include <Api/ComputeInterface.h>
 
 #include <Api/Configuration/PreciseMeasurementParameters.h>
+
+#include <Api/Objective/ObjectiveType.h>
+#include <Api/Objective/TuningObjective.h>
+#include <Api/Objective/ObjectiveFactory.h>
+#include <Api/Objective/Pareto.h>

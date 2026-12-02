@@ -54,8 +54,11 @@ public:
       * implementation preserves compatibility with searchers which only use the raw kernel result.
       * Contract: base 2-arg forwards to 1-arg. Overrides must not call the sibling overload
       * to avoid ping-pong; MCMC 1-arg forwards to 2-arg, all other built-ins override at most one.
+      * Hybrid missing-power handling: unmeasurable or invalid results forward infinity so tuning
+      * continues; direct TuningObjective::Evaluate() stays fail-closed and throws on such results.
       * @param previousResult Result from the last tested configuration.
-      * @param objectiveValue Scalar objective value where lower is better. Infinity when previous result is invalid.
+      * @param objectiveValue Scalar objective value where lower is better. Infinity when previous result is invalid
+      * or carries no usable power/energy data for an energy-weighted objective.
       * @return True if the next configuration was successfully calculated, false otherwise.
       */
     virtual bool CalculateNextConfiguration(const KernelResult& previousResult, const double objectiveValue);

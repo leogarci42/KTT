@@ -1,4 +1,6 @@
+#include <cmath>
 #include <fstream>
+#include <limits>
 
 #include <Api/KttException.h>
 #include <ComputeEngine/Cuda/CudaEngine.h>
@@ -358,18 +360,78 @@ void TunerCore::SetTimeUnit(const TimeUnit unit)
 
 KernelResult TunerCore::GetBestResult(const std::vector<KernelResult>& results) const
 {
+    DurationObjective objective;
+    return GetBestResult(results, objective);
+}
+
+KernelResult TunerCore::GetBestResult(const std::vector<KernelResult>& results, const TuningObjective& objective) const
+{
+    return SelectBestResult(results, objective);
+}
+
+KernelResult TunerCore::SelectBestResult(const std::vector<KernelResult>& results, const TuningObjective& objective)
+{
     if (results.empty())
     {
         throw KttException("Unable to select the best result because input vector is empty");
     }
 
-    ktt::Nanoseconds bestTime = results[0].GetKernelDuration();
-    int bestIdx = 0;
-    for (unsigned int i = 0; i < results.size(); i++)
-        if (results[i].GetKernelDuration() < bestTime) {
-            bestTime = results[i].GetKernelDuration();
+    const std::string objectiveName = objective.GetName();
+    double bestScore = std::numeric_limits<double>::infinity();
+    size_t bestIdx = results.size();
+    bool evaluatedAny = false;
+
+    for (size_t i = 0; i < results.size(); ++i)
+    {
+        const KernelResult& candidate = results[i];
+
+        if (!candidate.IsValid())
+        {
+            continue;
+        }
+
+        double score = std::numeric_limits<double>::infinity();
+
+        if (candidate.HasObjectiveMetadata() && candidate.GetObjectiveMetadata().name == objectiveName)
+        {
+            const double stored = candidate.GetObjectiveMetadata().score;
+
+            if (std::isfinite(stored))
+            {
+                score = stored;
+            }
+            else if (objective.CanEvaluate(candidate))
+            {
+                score = objective.Evaluate(candidate);
+            }
+            else
+            {
+                continue;
+            }
+        }
+        else if (objective.CanEvaluate(candidate))
+        {
+            score = objective.Evaluate(candidate);
+        }
+        else
+        {
+            continue;
+        }
+
+        evaluatedAny = true;
+
+        if (score < bestScore)
+        {
+            bestScore = score;
             bestIdx = i;
         }
+    }
+
+    if (!evaluatedAny || bestIdx >= results.size())
+    {
+        throw KttException("Unable to select the best result because no valid and evaluable result was provided");
+    }
+
     return results[bestIdx];
 }
 

@@ -1,6 +1,13 @@
+#include <filesystem>
+#include <functional>
 #include <iostream>
+#include <limits>
+#include <memory>
+#include <optional>
 #include <random>
 #include <string>
+#include <system_error>
+#include <unordered_map>
 #include <vector>
 
 #include <Ktt.h>
@@ -33,6 +40,89 @@ const bool useDenseParameters = false;
 // Add wider ranges of tuning parameters (useWideParameters  = true).
 const bool useWideParameters = false;
 
+// Toggle robust power measurement with iterative execution for stable timing.
+const bool useRobustPowerMeasurement = true;
+
+// Toggle weighted energy-performance objective (0.5/0.5 trade-off).
+const bool useEnergyObjective = true;
+const double energyObjectivePerformanceWeight = 0.5;
+const double energyObjectiveEnergyWeight = 0.5;
+
+// Checkpoint file (without extension, KTT appends ".json") holding every
+// evaluated configuration. Written atomically after each newly executed
+// kernel, so a crash loses nothing; read back on startup to skip work.
+const std::string checkpointPath = "nbody_results";
+
+// Tester-side resume searcher: subclasses the deterministic searcher (KTT's
+// default, run-stable order) and replays previously checkpointed results
+// instead of re-executing their kernels. Skipped configurations still flow
+// through the searcher logic, keeping its state and best tracking consistent.
+// Subclassing (rather than wrapping) is required: the core initializes the
+// searcher object itself, and the index machinery lives in non-virtual base
+// methods bound to that object, so a wrapper's inner searcher would never be
+// initialized and would crash on first use. Requires deterministic
+// exploration order; switching searchers needs a fresh checkpoint file.
+// Core KTT code is untouched.
+class CheckpointResumeSearcher : public ktt::DeterministicSearcher
+{
+public:
+    // evaluated: configuration string -> result loaded from a previous run.
+    // onFreshResult: called with every newly EXECUTED result (checkpointing).
+    CheckpointResumeSearcher(std::unordered_map<std::string, ktt::KernelResult> evaluated,
+        std::function<void(const ktt::KernelResult&)> onFreshResult) :
+        m_Evaluated(std::move(evaluated)),
+        m_OnFreshResult(std::move(onFreshResult))
+    {}
+
+    bool CalculateNextConfiguration(const ktt::KernelResult& previousResult) override
+    {
+        return Advance(previousResult);
+    }
+
+    bool CalculateNextConfiguration(const ktt::KernelResult& previousResult, double) override
+    {
+        // The deterministic searcher ignores objective values; replayed
+        // results keep its state consistent instead.
+        return Advance(previousResult);
+    }
+
+private:
+    bool Advance(const ktt::KernelResult& previousResult)
+    {
+        m_OnFreshResult(previousResult);
+
+        bool hasNext = ktt::DeterministicSearcher::CalculateNextConfiguration(previousResult);
+        while (hasNext)
+        {
+            std::string config;
+
+            try
+            {
+                config = GetCurrentConfiguration().GetString();
+            }
+            catch (const ktt::KttException&)
+            {
+                return false; // walked past the configuration space
+            }
+
+            const auto it = m_Evaluated.find(config);
+
+            if (it == m_Evaluated.end())
+            {
+                return true; // unexplored: the core will execute this kernel
+            }
+
+            // Already measured in a previous run: replay without execution.
+            hasNext = ktt::DeterministicSearcher::CalculateNextConfiguration(it->second);
+        }
+
+        return false; // configuration space exhausted
+    }
+
+    std::unordered_map<std::string, ktt::KernelResult> m_Evaluated;
+    std::function<void(const ktt::KernelResult&)> m_OnFreshResult;
+};
+
 int main(int argc, char** argv)
 {
     ktt::PlatformIndex platformIndex = 0;
@@ -43,7 +133,6 @@ int main(int argc, char** argv)
     if (argc >= 2)
     {
         platformIndex = std::stoul(std::string(argv[1]));
-
         if (argc >= 3)
         {
             deviceIndex = std::stoul(std::string(argv[2]));
@@ -59,7 +148,6 @@ int main(int argc, char** argv)
             }
         }
     }
-
     // Declare and initialize data
     int numberOfBodies = 128 * 1024;
 
@@ -184,8 +272,6 @@ int main(int argc, char** argv)
     {
         tuner.AddParameter(kernel, "INNER_UNROLL_FACTOR1", std::vector<uint64_t>{0, 1, 2, 4, 8, 16, 32});
         tuner.AddParameter(kernel, "INNER_UNROLL_FACTOR2", std::vector<uint64_t>{0, 1, 2, 4, 8, 16, 32});
-        tuner.AddParameter(kernel, "INNER_UNROLL_FACTOR1", std::vector<uint64_t>{0});
-        tuner.AddParameter(kernel, "INNER_UNROLL_FACTOR2", std::vector<uint64_t>{0});
 
     }
     else
@@ -252,9 +338,224 @@ int main(int argc, char** argv)
         tuner.SetReferenceKernel(newBodyInfoId, referenceKernel, ktt::KernelConfiguration());
     }
 
-    const auto results = tuner.Tune(kernel);
+    // Configure robust measurement parameters if enabled (minimum 2000ms,
+    // maximum 20000ms, 0.5% power stability tolerance).
+    std::optional<ktt::PreciseMeasurementParameters> preciseParams;
+
+    if constexpr (useRobustPowerMeasurement)
+    {
+        preciseParams = ktt::PreciseMeasurementParameters(2000, 20000, 0.005, ktt::DurationCalculationMethod::Minimum);
+    }
+
+    // Calibrate the weighted energy-performance objective (0.5/0.5) against a
+    // single baseline run. Fail-soft: without a power backend the example
+    // continues with plain duration tuning.
+    if constexpr (useEnergyObjective)
+    {
+        const auto baseline = tuner.TuneIteration(kernel, std::vector<ktt::BufferOutputDescriptor>{}, false, preciseParams);
+        tuner.ClearConfigurationData(kernel);
+
+        bool baselineUsable = baseline.IsValid() && !baseline.GetResults().empty();
+
+        double referenceEnergy = 0.0;
+
+        if (baselineUsable)
+        {
+            for (const auto& computation : baseline.GetResults())
+            {
+                if (!computation.HasEnergyData() && !computation.HasPowerData())
+                {
+                    baselineUsable = false;
+                    break;
+                }
+
+                referenceEnergy += computation.GetEnergyConsumption();
+            }
+        }
+
+        if (!baselineUsable)
+        {
+            std::cout << "Energy objective unavailable (no power backend); continuing duration-only tuning" << std::endl;
+        }
+        else
+        {
+            const double referenceDuration = static_cast<double>(baseline.GetTotalDuration());
+            tuner.SetPerformanceEnergyWeights(kernel, energyObjectivePerformanceWeight, energyObjectiveEnergyWeight,
+                referenceDuration, referenceEnergy);
+            std::cout << "Using WeightedEnergyPerformance objective with refs duration=" << referenceDuration
+                      << " ns energy=" << referenceEnergy << " J and weights perf=" << energyObjectivePerformanceWeight
+                      << " energy=" << energyObjectiveEnergyWeight << std::endl;
+        }
+    }
+
+    // Crash-proof checkpointing: reload previously evaluated configurations so
+    // their kernels are skipped, then checkpoint every newly executed kernel
+    // atomically (temp file + rename, a crash can never tear the good file).
+    std::unordered_map<std::string, ktt::KernelResult> evaluated;
+
+    if (std::filesystem::exists(checkpointPath + ".json"))
+    {
+        try
+        {
+            for (const auto& loaded : tuner.LoadResults(checkpointPath, ktt::OutputFormat::JSON))
+            {
+                evaluated.emplace(loaded.GetConfiguration().GetString(), loaded);
+            }
+
+            std::cout << "Resuming tuning from checkpoint: " << evaluated.size()
+                << " configurations already evaluated" << std::endl;
+        }
+        catch (const std::exception& error)
+        {
+            std::cout << "Checkpoint file unreadable (" << error.what()
+                << "), starting fresh tuning run" << std::endl;
+            evaluated.clear();
+        }
+    }
+
+    std::vector<ktt::KernelResult> sessionResults;
+
+    // Full coverage in checkpoint order: loaded results first, then fresh
+    // results whose configuration was not checkpointed yet (loaded wins ties,
+    // e.g. the first configuration always executes once per process because
+    // the core runs the initial configuration before consulting any searcher).
+    const auto buildMergedResults = [&evaluated, &sessionResults]()
+    {
+        std::vector<ktt::KernelResult> merged;
+        merged.reserve(evaluated.size() + sessionResults.size());
+
+        for (const auto& entry : evaluated)
+        {
+            merged.push_back(entry.second);
+        }
+
+        for (const auto& fresh : sessionResults)
+        {
+            if (evaluated.find(fresh.GetConfiguration().GetString()) == evaluated.end())
+            {
+                merged.push_back(fresh);
+            }
+        }
+
+        return merged;
+    };
+
+    const auto saveCheckpoint = [&](const char* reason)
+    {
+        try
+        {
+            tuner.SaveResults(buildMergedResults(), checkpointPath + ".tmp", ktt::OutputFormat::JSON);
+            std::error_code code;
+            std::filesystem::remove(checkpointPath + ".json", code);
+            std::filesystem::rename(checkpointPath + ".tmp.json", checkpointPath + ".json", code);
+
+            if (code)
+            {
+                std::cout << "Warning: checkpoint " << reason << " failed (" << code.message() << ")" << std::endl;
+            }
+        }
+        catch (const std::exception& error)
+        {
+            // Checkpointing must never abort tuning; the next save retries.
+            std::cout << "Warning: checkpoint " << reason << " failed (" << error.what() << ")" << std::endl;
+        }
+    };
+
+    const auto onFreshResult = [&](const ktt::KernelResult& fresh)
+    {
+        sessionResults.push_back(fresh);
+        saveCheckpoint("update");
+    };
+
+    tuner.SetSearcher(kernel, std::make_unique<CheckpointResumeSearcher>(evaluated, onFreshResult));
+
+    std::vector<std::shared_ptr<ktt::StopCondition>> stopConditions;
+    stopConditions.emplace_back(std::make_shared<ktt::TuningDuration>(7200.0));
+    stopConditions.emplace_back(std::make_shared<ktt::ConfigurationCount>(1500));
+    const auto freshResults = tuner.Tune(kernel, std::make_unique<ktt::UnionCondition>(stopConditions), preciseParams);
+    (void)freshResults;
+    saveCheckpoint("final");
+
+    // Full results across all runs (loaded + fresh); core best tracking only
+    // sees executed kernels, so best selection below uses the merged set.
+    const std::vector<ktt::KernelResult> results = buildMergedResults();
     tuner.SaveResults(results, "NbodyOutput", ktt::OutputFormat::JSON);
+    tuner.SaveResults(results, "NbodyOutput_T4", ktt::OutputFormat::JSON_T4);
     tuner.SaveResults(results, "NbodyOutput", ktt::OutputFormat::XML);
+
+    double bestDuration = std::numeric_limits<double>::max();
+    double bestScore = std::numeric_limits<double>::max();
+    std::string bestConfig;
+    const ktt::KernelResult* bestResult = nullptr;
+
+    for (const auto& result : results)
+    {
+        const double duration = static_cast<double>(result.GetTotalDuration());
+        const std::string config = result.GetConfiguration().GetString();
+
+        std::cout << "Configuration: " << config
+                  << " -> Duration: " << duration << " ns";
+
+        if (!result.GetResults().empty())
+        {
+            double energy = 0.0;
+            bool hasEnergy = true;
+
+            for (const auto& computation : result.GetResults())
+            {
+                if (!computation.HasEnergyData() && !computation.HasPowerData())
+                {
+                    hasEnergy = false;
+                    break;
+                }
+
+                energy += computation.GetEnergyConsumption();
+            }
+
+            if (hasEnergy)
+            {
+                std::cout << " -> Energy: " << energy << " J";
+            }
+        }
+
+        if (result.HasObjectiveMetadata())
+        {
+            std::cout << " -> Objective[" << result.GetObjectiveMetadata().name << "]: "
+                      << result.GetObjectiveMetadata().score;
+        }
+
+        std::cout << " -> Status: " << (result.GetStatus() == ktt::ResultStatus::Ok ? "OK" : "FAILED")
+                  << std::endl;
+
+        if (result.GetStatus() != ktt::ResultStatus::Ok)
+        {
+            continue;
+        }
+
+        const bool better = result.HasObjectiveMetadata()
+            ? result.GetObjectiveMetadata().score < bestScore
+            : duration < bestDuration;
+
+        if (better)
+        {
+            bestDuration = duration;
+            bestScore = result.HasObjectiveMetadata() ? result.GetObjectiveMetadata().score : duration;
+            bestConfig = config;
+            bestResult = &result;
+        }
+    }
+
+    if (!results.empty())
+    {
+        std::cout << "\nBest configuration: " << bestConfig << " with duration " << bestDuration << " ns";
+
+        if (bestResult != nullptr && bestResult->HasObjectiveMetadata())
+        {
+            std::cout << ", objective score " << bestResult->GetObjectiveMetadata().score;
+        }
+
+        std::cout << std::endl;
+    }
 
     return 0;
 }

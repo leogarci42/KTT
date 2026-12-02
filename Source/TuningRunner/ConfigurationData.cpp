@@ -45,16 +45,22 @@ bool ConfigurationData::CalculateNextConfiguration(KernelResult& previousResult)
     {
         if (!m_Objective.CanEvaluate(previousResult))
         {
+            // Hybrid missing-power handling: search continues with an infinity
+            // penalty so heterogeneous hosts and transient sample dropouts do
+            // not abort tuning. Direct TuningObjective::Evaluate() stays
+            // fail-closed (throws) when called explicitly by users.
             Logger::LogWarning("Tuning objective '" + m_Objective.GetName() + "' cannot evaluate configuration "
-                + previousConfiguration.GetString() + ": missing energy data, result rejected");
-            throw KttException("Tuning objective '" + m_Objective.GetName() + "' cannot evaluate the kernel result");
+                + previousConfiguration.GetString() + ": missing energy data, forwarding infinity penalty");
+            objectiveValue = std::numeric_limits<double>::infinity();
         }
-
-        objectiveValue = m_Objective.Evaluate(previousResult);
-        previousResult.SetObjectiveMetadata(m_Objective.CreateMetadata(objectiveValue));
-        Logger::LogDebug("Objective '" + m_Objective.GetName() + "' score for configuration "
-            + previousConfiguration.GetString() + ": " + std::to_string(objectiveValue));
-        UpdateBestConfiguration(previousResult, objectiveValue);
+        else
+        {
+            objectiveValue = m_Objective.Evaluate(previousResult);
+            previousResult.SetObjectiveMetadata(m_Objective.CreateMetadata(objectiveValue));
+            Logger::LogDebug("Objective '" + m_Objective.GetName() + "' score for configuration "
+                + previousConfiguration.GetString() + ": " + std::to_string(objectiveValue));
+            UpdateBestConfiguration(previousResult, objectiveValue);
+        }
     }
 
     if (IsProcessed())

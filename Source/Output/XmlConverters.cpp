@@ -593,6 +593,12 @@ void AppendComputationResult(pugi::xml_node parent, const ComputationResult& res
     AppendVector(node, result.GetGlobalSize(), "GlobalSize");
     AppendVector(node, result.GetLocalSize(), "LocalSize");
 
+    if (result.HasMeasurementWindow())
+    {
+        node.append_attribute("MeasurementWindow").set_value(
+            time.ConvertFromNanosecondsDouble(result.GetMeasurementWindow()), xmlFloatingPointPrecision);
+    }
+
     if (result.HasCompilationData())
     {
         AppendCompilationData(node, result.GetCompilationData());
@@ -633,6 +639,11 @@ void AppendComputationResult(pugi::xml_node parent, const ComputationResult& res
         node.append_attribute("FanSpeed").set_value(result.GetFanSpeed());
     }
 
+    if (result.HasFanSpeedPercentData())
+    {
+        node.append_attribute("FanSpeedPercent").set_value(result.GetFanSpeedPercent(), xmlFloatingPointPrecision);
+    }
+
     if (result.HasDurationStdevData())
     {
         node.append_attribute("DurationStdev").set_value(time.ConvertFromNanosecondsDouble(result.GetDurationStdev()), xmlFloatingPointPrecision);
@@ -656,6 +667,13 @@ ComputationResult ParseComputationResult(const pugi::xml_node node)
     const DimensionVector globalSize = ParseVector(node, "GlobalSize");
     const DimensionVector localSize = ParseVector(node, "LocalSize");
     result.SetSizeData(globalSize, localSize);
+
+    const auto measurementWindow = node.attribute("MeasurementWindow");
+
+    if (!measurementWindow.empty())
+    {
+        result.SetMeasurementWindow(time.ConvertToNanosecondsDouble(measurementWindow.as_double()));
+    }
 
     const auto compilationDataNode = node.child("CompilationData");
 
@@ -720,6 +738,13 @@ ComputationResult ParseComputationResult(const pugi::xml_node node)
     {
         const int32_t fanSpeedValue = fanSpeed.as_int();
         result.SetFanSpeed(fanSpeedValue);
+    }
+
+    const auto fanSpeedPercent = node.attribute("FanSpeedPercent");
+
+    if (!fanSpeedPercent.empty())
+    {
+        result.SetFanSpeedPercent(fanSpeedPercent.as_double());
     }
 
     const auto durationStdev = node.attribute("DurationStdev");

@@ -1,10 +1,8 @@
--- Global configuration variables
 cudaProjects = false
 openClProjects = false
 vulkanProjects = false
 cppProjects = false
 
--- Helper functions to find and link compute API headers and libraries
 function linkLibrariesAmd()
     local path = os.getenv("OCL_ROOT")
     
@@ -16,7 +14,7 @@ function linkLibrariesAmd()
     includedirs {"$(OCL_ROOT)/include"}
         
     if os.target() == "linux" then
-        libdirs {"$(OCL_ROOT)/lib64"}
+        libdirs {"$(OCL_ROOT)/lib64", "$(OCL_ROOT)/lib"}
     else
         libdirs {"$(OCL_ROOT)/lib/x86_64"}
     end
@@ -61,22 +59,27 @@ function linkLibrariesAmd()
 end
 
 function linkLibrariesIntel()
-    local path = os.getenv("INTELOCLSDKROOT") or "/run/current-system/sw"
-    
+    local path = os.getenv("INTELOCLSDKROOT") or "/usr"
+    if _OPTIONS["no-opencl"] then
+        return true
+    end
     defines {"KTT_PLATFORM_INTEL"}
     includedirs {path .. "/include"}
     if _OPTIONS["power-usage"] then
-        defines {"KTT_POWER_USAGE_IGCL"}
-        links {"ze_loader"}
+        local zesHeader = io.open(path .. "/include/level_zero/zes_api.h", "r")
+        if zesHeader then
+            zesHeader:close()
+            defines {"KTT_POWER_USAGE_LEVEL_ZERO"}
+            links {"ze_loader"}
+        elseif not _KTT_LEVEL_ZERO_MISSING_WARNED then
+            _KTT_LEVEL_ZERO_MISSING_WARNED = true
+            -- print("Level Zero Sysman headers not found under " .. path .. "; Intel power measurement disabled.")
+        end
     end
     if os.target() == "linux" then
         libdirs {path .. "/lib", path .. "/lib64"}
     else
         libdirs {path .. "/lib/x64"}
-    end
-    
-    if _OPTIONS["no-opencl"] then
-        return true
     end
     
     defines {"KTT_API_OPENCL"}
@@ -105,7 +108,6 @@ function linkLibrariesNvidia()
     
     if not _OPTIONS["no-opencl"] then
         defines {"KTT_API_OPENCL"}
-        defines {"CL_TARGET_OPENCL_VERSION=300"}
         links {"OpenCL"}
         openClProjects = true
     end
@@ -254,8 +256,12 @@ end
 
 function linkAllLibraries()
     local librariesFound = linkComputeLibraries()
+
+
+    if _OPTIONS["power-usage"] and os.target() == "linux" then
+        defines {"KTT_POWER_USAGE_HWMON"}
+    end
     
-    -- Allow usage of KTT with only Vulkan or C++ if no other compute API was explicitly specified by user
     if not librariesFound and (not _OPTIONS["vulkan"] or _OPTIONS["platform"]) and not _OPTIONS["cpp"] then
         error("Compute API libraries were not found. Please ensure that path to the SDK is correctly set in the environment variables:\nOCL_ROOT for AMD\nINTELOCLSDKROOT for Intel\nCUDA_PATH for Nvidia\nor add parameter --cpp to build C++ backend")
     end
@@ -448,6 +454,16 @@ project "Ktt"
     targetname("ktt")
     linkAllLibraries()
 
+-- Power backend comparison tool
+if _OPTIONS["power-usage"] and os.target() == "linux" then
+project "PowerBackendComparison"
+    kind "ConsoleApp"
+    files {"Examples/PowerBackendComparison/PowerBackendComparison.cpp"}
+    includedirs {"Source", "Libraries/Json-3.9.1"}
+    links {"ktt"}
+    linkAllLibraries()
+end
+
 -- Tuning loader and launcher
 if _OPTIONS["tuning-loader"] then
     if not _OPTIONS["python"] then
@@ -526,6 +542,16 @@ project "06VectorArgumentCustomizationOpenCl"
     files {"Tutorials/06VectorArgumentCustomization/VectorArgumentCustomizationOpenCl.cpp", "Tutorials/06VectorArgumentCustomization/OpenClKernel.cl"}
     includedirs {"Source"}
     links {"ktt"}
+
+if _OPTIONS["power-usage"] then
+
+project "09PowerMeasurementOpenCl"
+    kind "ConsoleApp"
+    files {"Tutorials/09PowerMeasurement/PowerMeasurementOpenCl.cpp", "Tutorials/09PowerMeasurement/OpenClKernel.cl"}
+    includedirs {"Source"}
+    links {"ktt"}
+
+end -- _OPTIONS["power-usage"]
     
 end -- openClProjects
 
@@ -567,6 +593,16 @@ project "06VectorArgumentCustomizationCuda"
     files {"Tutorials/06VectorArgumentCustomization/VectorArgumentCustomizationCuda.cpp", "Tutorials/06VectorArgumentCustomization/CudaKernel.cu"}
     includedirs {"Source"}
     links {"ktt"}
+
+if _OPTIONS["power-usage"] then
+
+project "09PowerMeasurementCuda"
+    kind "ConsoleApp"
+    files {"Tutorials/09PowerMeasurement/PowerMeasurementCuda.cpp", "Tutorials/09PowerMeasurement/CudaKernel.cu"}
+    includedirs {"Source"}
+    links {"ktt"}
+
+end -- _OPTIONS["power-usage"]
 
 end -- cudaProjects
 

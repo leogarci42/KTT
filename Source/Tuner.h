@@ -957,10 +957,19 @@ public:
     static void SetTimeUnit(const TimeUnit unit);
 
     /** @fn KernelResult GetBestResult(const std::vector<KernelResult>& results) const
-      * Get best kernel result.
+      * Get best kernel result. Uses duration ranking for backward compatibility.
       * @param results Results which will be searched.
       */
     KernelResult GetBestResult(const std::vector<KernelResult>& results) const;
+
+    /** @fn KernelResult GetBestResult(const std::vector<KernelResult>& results, const TuningObjective& objective) const
+      * Get best kernel result according to the given tuning objective (lower score is better).
+      * Results carrying matching objective metadata reuse the stored score to avoid re-evaluation drift;
+      * otherwise the objective is evaluated when possible and unevaluable entries are skipped.
+      * @param results Results which will be searched.
+      * @param objective Objective used to rank the results.
+      */
+    KernelResult GetBestResult(const std::vector<KernelResult>& results, const TuningObjective& objective) const;
 
 
     /** @fn void SaveResults(const std::vector<KernelResult>& results, const std::string& filePath, const OutputFormat format,

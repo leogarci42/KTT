@@ -196,12 +196,14 @@ void InitializePythonDataHolders(py::module_& module)
         .def("SetSizeData", &ktt::ComputationResult::SetSizeData)
         .def("SetCompilationData", &ktt::ComputationResult::SetCompilationData)
         .def("SetProfilingData", &ktt::ComputationResult::SetProfilingData)
+        .def("SetMeasurementWindow", &ktt::ComputationResult::SetMeasurementWindow)
         .def("SetPowerUsage", &ktt::ComputationResult::SetPowerUsage)
         .def("SetEnergyConsumption", &ktt::ComputationResult::SetEnergyConsumption)
         .def("SetTemperature", &ktt::ComputationResult::SetTemperature)
         .def("SetSMFrequency", &ktt::ComputationResult::SetSMFrequency)
         .def("SetMemoryFrequency", &ktt::ComputationResult::SetMemoryFrequency)
         .def("SetFanSpeed", &ktt::ComputationResult::SetFanSpeed)
+        .def("SetFanSpeedPercent", &ktt::ComputationResult::SetFanSpeedPercent)
         .def("SetDurationStdev", &ktt::ComputationResult::SetDurationStdev)
         .def("GetKernelFunction", &ktt::ComputationResult::GetKernelFunction, py::return_value_policy::reference)
         .def("GetGlobalSize", &ktt::ComputationResult::GetGlobalSize, py::return_value_policy::reference)
@@ -214,21 +216,29 @@ void InitializePythonDataHolders(py::module_& module)
         .def("HasProfilingData", &ktt::ComputationResult::HasProfilingData)
         .def("GetProfilingData", &ktt::ComputationResult::GetProfilingData, py::return_value_policy::reference)
         .def("HasRemainingProfilingRuns", &ktt::ComputationResult::HasRemainingProfilingRuns)
+        .def("HasMeasurementWindow", &ktt::ComputationResult::HasMeasurementWindow)
+        .def("GetMeasurementWindow", &ktt::ComputationResult::GetMeasurementWindow)
         .def("HasPowerData", &ktt::ComputationResult::HasPowerData)
         .def("HasEnergyData", &ktt::ComputationResult::HasEnergyData)
   .def("HasTemperatureData", &ktt::ComputationResult::HasTemperatureData)
  .def("HasSMFrequencyData", &ktt::ComputationResult::HasSMFrequencyData)
  .def("HasMemoryFrequencyData", &ktt::ComputationResult::HasMemoryFrequencyData)
  .def("HasFanSpeedData", &ktt::ComputationResult::HasFanSpeedData)
+ .def("HasFanSpeedPercentData", &ktt::ComputationResult::HasFanSpeedPercentData)
  .def("HasDurationStdevData", &ktt::ComputationResult::HasDurationStdevData)
        .def("GetPowerUsage", &ktt::ComputationResult::GetPowerUsage)
  .def("GetTemperature", &ktt::ComputationResult::GetTemperature)
  .def("GetSMFrequency", &ktt::ComputationResult::GetSMFrequency)
  .def("GetMemoryFrequency", &ktt::ComputationResult::GetMemoryFrequency)
  .def("GetFanSpeed", &ktt::ComputationResult::GetFanSpeed)
+ .def("GetFanSpeedPercent", &ktt::ComputationResult::GetFanSpeedPercent)
  .def("GetDurationStdev", &ktt::ComputationResult::GetDurationStdev)
-       .def("GetEnergyConsumption", &ktt::ComputationResult::GetEnergyConsumption)
-       .def("assign", &ktt::ComputationResult::operator=);
+       .def("GetEnergyConsumption", static_cast<double (ktt::ComputationResult::*)() const>(
+           &ktt::ComputationResult::GetEnergyConsumption))
+       .def("GetEnergyConsumptionWithDuration", static_cast<double (ktt::ComputationResult::*)(const ktt::Nanoseconds) const>(
+           &ktt::ComputationResult::GetEnergyConsumption))
+       .def("assign", static_cast<ktt::ComputationResult& (ktt::ComputationResult::*)(const ktt::ComputationResult&)>(
+           &ktt::ComputationResult::operator=));
 
     py::class_<ktt::KernelResult, py::smart_holder>(module, "KernelResult")
         .def(py::init<>())
@@ -296,6 +306,17 @@ void InitializePythonDataHolders(py::module_& module)
         .def("GetEnergyWeight", &ktt::WeightedEnergyPerformanceObjective::GetEnergyWeight)
         .def("GetReferenceDuration", &ktt::WeightedEnergyPerformanceObjective::GetReferenceDuration)
         .def("GetReferenceEnergy", &ktt::WeightedEnergyPerformanceObjective::GetReferenceEnergy);
+
+    py::class_<ktt::ParetoPoint>(module, "ParetoPoint")
+        .def(py::init<>())
+        .def_readwrite("duration", &ktt::ParetoPoint::duration)
+        .def_readwrite("energy", &ktt::ParetoPoint::energy)
+        .def_readwrite("index", &ktt::ParetoPoint::index);
+
+    module.def("ParetoDominates", &ktt::ParetoDominates, py::arg("tA"), py::arg("eA"), py::arg("tB"), py::arg("eB"));
+    module.def("ExtractParetoFrontier", &ktt::ExtractParetoFrontier, py::arg("results"));
+    module.def("ExtractParetoFrontierFromKernelResults", &ktt::ExtractParetoFrontierFromKernelResults,
+        py::arg("results"));
 }
 
 #endif // KTT_PYTHON

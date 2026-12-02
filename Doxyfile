@@ -880,9 +880,11 @@ INPUT                  = Readme.md \
                          Source/Api \
                          Source/Api/Configuration \
                          Source/Api/Info \
+                         Source/Api/Objective \
                          Source/Api/Output \
                          Source/Api/Searcher \
                          Source/Api/StopCondition \
+                         Source/ComputeEngine/Power/
                          Source/ComputeEngine/ComputeApi.h \
                          Source/ComputeEngine/GlobalSizeType.h \
                          Source/Kernel/ModifierAction.h \

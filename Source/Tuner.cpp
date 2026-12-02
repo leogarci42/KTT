@@ -796,6 +796,20 @@ KernelResult Tuner::GetBestResult(const std::vector<KernelResult>& results) cons
     }
 }
 
+KernelResult Tuner::GetBestResult(const std::vector<KernelResult>& results, const TuningObjective& objective) const
+{
+    try
+    {
+        return m_Tuner->GetBestResult(results, objective);
+    }
+    catch (const KttException& exception)
+    {
+        TunerCore::Log(LoggingLevel::Error, exception.what());
+        static KernelResult voidResult;
+        return voidResult;
+    }
+}
+
 
 void Tuner::SaveResults(const std::vector<KernelResult>& results, const std::string& filePath, const OutputFormat format,
     const UserData& data) const

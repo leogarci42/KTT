@@ -36,6 +36,8 @@ if 'MemoryFrequency' in cr.attrib :
     print(',MemoryFrequency', end = '')
 if 'FanSpeed' in cr.attrib :
     print(',FanSpeed', end = '')
+if 'FanSpeedPercent' in cr.attrib :
+    print(',FanSpeedPercent', end = '')
 print('')
 
 # Extract data into CSV
@@ -75,4 +77,6 @@ for kr in res.findall('KernelResult') :
             print(',' + cr.attrib['MemoryFrequency'], end = '')
         if 'FanSpeed' in cr.attrib :
             print(',' + cr.attrib['FanSpeed'], end = '')
+        if 'FanSpeedPercent' in cr.attrib :
+            print(',' + cr.attrib['FanSpeedPercent'], end = '')
         print('') #add newline

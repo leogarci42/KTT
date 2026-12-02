@@ -46,6 +46,9 @@ private:
     std::vector<std::unique_ptr<ConfigurationForest>> m_Forests;
     std::set<uint64_t> m_ExploredConfigurations;
     std::pair<KernelConfiguration, double> m_BestConfiguration;
+    // Future Pareto archive hook (Step 2): cache non-dominated (duration, energy)
+    // points via ExtractParetoFrontierFromKernelResults() on explored results
+    // without changing single-objective search decisions yet.
     mutable RandomIntGenerator<uint64_t> m_Generator;
     Searcher& m_Searcher;
     const Kernel& m_Kernel;

@@ -1,11 +1,14 @@
 #ifdef KTT_API_OPENCL
 
+#include <CL/cl_ext.h>
+
 #include <Api/KttException.h>
 #include <ComputeEngine/OpenCl/Buffers/OpenClDeviceBuffer.h>
 #include <ComputeEngine/OpenCl/Buffers/OpenClHostBuffer.h>
 #include <ComputeEngine/OpenCl/Buffers/OpenClUnifiedBuffer.h>
 #include <ComputeEngine/OpenCl/OpenClEngine.h>
 #include <ComputeEngine/OpenCl/OpenClPlatform.h>
+#include <ComputeEngine/Power/PowerManagerFactory.h>
 #include <Utility/ErrorHandling/Assert.h>
 #include <Utility/Logger/Logger.h>
 #include <Utility/Timer/Timer.h>
@@ -21,6 +24,53 @@
 
 namespace ktt
 {
+
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_LEVEL_ZERO) || defined(KTT_POWER_USAGE_HWMON)
+namespace
+{
+std::string GetOpenClBdf(const cl_device_id device)
+{
+#ifdef CL_DEVICE_PCI_BUS_INFO_KHR
+    cl_device_pci_bus_info_khr busInfo = {};
+    if (clGetDeviceInfo(device, CL_DEVICE_PCI_BUS_INFO_KHR, sizeof(busInfo), &busInfo, nullptr) == CL_SUCCESS)
+    {
+        return FormatPciBdf(busInfo.pci_domain, busInfo.pci_bus, busInfo.pci_device, busInfo.pci_function);
+    }
+#endif
+    return {};
+}
+
+std::string GetOpenClUuid(const cl_device_id device)
+{
+    cl_uchar uuid[16] = {};
+    size_t uuidSize = 0;
+
+#ifdef CL_DEVICE_UUID_KHR
+    const auto status = clGetDeviceInfo(device, CL_DEVICE_UUID_KHR, sizeof(uuid), uuid, &uuidSize);
+#else
+    const auto status = clGetDeviceInfo(device, CL_DEVICE_UUID, sizeof(uuid), uuid, &uuidSize);
+#endif
+
+    if (status == CL_SUCCESS && uuidSize == sizeof(uuid))
+    {
+        return FormatUuid(uuid, sizeof(uuid));
+    }
+
+    return {};
+}
+
+uint32_t GetOpenClVendorId(const cl_device_id device)
+{
+    cl_uint vendorId = 0;
+    if (clGetDeviceInfo(device, CL_DEVICE_VENDOR_ID, sizeof(vendorId), &vendorId, nullptr) == CL_SUCCESS)
+    {
+        return vendorId;
+    }
+
+    return 0;
+}
+} // namespace
+#endif // KTT_POWER_USAGE_ROCM || KTT_POWER_USAGE_LEVEL_ZERO || KTT_POWER_USAGE_HWMON
 
 OpenClEngine::OpenClEngine(const PlatformIndex platformIndex, const DeviceIndex deviceIndex, const uint32_t queueCount) :
     m_Configuration(GlobalSizeType::OpenCL),
@@ -78,8 +128,23 @@ OpenClEngine::OpenClEngine(const PlatformIndex platformIndex, const DeviceIndex 
 
     m_DeviceInfo = GetDeviceInfo(m_PlatformIndex)[m_DeviceIndex];
 
-#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
-    InitializePowerManager(platform.GetInfo().GetVendor());
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_LEVEL_ZERO) || defined(KTT_POWER_USAGE_HWMON)
+    const auto vendorInfo = DetectVendorInfo(platform);
+    if (vendorInfo.pciVendorId != 0)
+    {
+        m_PowerManager = PowerManagerFactory::Create(
+            PowerManagerFactory::Backend::Auto,
+            vendorInfo,
+            m_Context.get(),
+            m_DeviceIndex,
+            100,  // default sampling frequency
+            {
+                PowerManagerFactory::Backend::AmdSmi,
+                PowerManagerFactory::Backend::LevelZero,
+                PowerManagerFactory::Backend::Hwmon
+            }
+        );
+    }
 #endif
 
 #if defined(KTT_PROFILING_GPA) || defined(KTT_PROFILING_GPA_LEGACY)
@@ -121,7 +186,6 @@ OpenClEngine::OpenClEngine(const ComputeApiInitializer& initializer, std::vector
         }
     }
 
-    // Detect L2 cache size and allocate flush buffer
     const auto& device = devices[static_cast<size_t>(m_DeviceIndex)];
     cl_ulong l2CacheSize = 0;
     clGetDeviceInfo(device.GetId(), CL_DEVICE_GLOBAL_MEM_CACHE_SIZE, sizeof(l2CacheSize), &l2CacheSize, nullptr);
@@ -154,57 +218,29 @@ OpenClEngine::OpenClEngine(const ComputeApiInitializer& initializer, std::vector
 
     m_DeviceInfo = GetDeviceInfo(m_PlatformIndex)[m_DeviceIndex];
 
-#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
-    InitializePowerManager(platform.GetInfo().GetVendor());
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_LEVEL_ZERO) || defined(KTT_POWER_USAGE_HWMON)
+    const auto vendorInfo = DetectVendorInfo(platform);
+    if (vendorInfo.pciVendorId != 0)
+    {
+        m_PowerManager = PowerManagerFactory::Create(
+            PowerManagerFactory::Backend::Auto,
+            vendorInfo,
+            m_Context.get(),
+            m_DeviceIndex,
+            100,  // default sampling frequency
+            {
+                PowerManagerFactory::Backend::AmdSmi,
+                PowerManagerFactory::Backend::LevelZero,
+                PowerManagerFactory::Backend::Hwmon
+            }
+        );
+    }
 #endif
 
 #if defined(KTT_PROFILING_GPA) || defined(KTT_PROFILING_GPA_LEGACY)
     InitializeGpa();
 #endif // KTT_PROFILING_GPA || KTT_PROFILING_GPA_LEGACY
 }
-
-#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
-void OpenClEngine::InitializePowerManager(const std::string& vendor)
-{
-    // Each backend is selected by platform vendor independently, so combined
-    // builds can serve AMD (ROCm/AMD-SMI) and Intel (Level Zero Sysman) devices.
-#if defined(KTT_POWER_USAGE_ROCM)
-    if (vendor.find("AMD") != std::string::npos || vendor.find("Advanced Micro Devices") != std::string::npos)
-    {
-        try
-        {
-            m_PowerManager = std::make_unique<RocmPowerManager>(*m_Context, m_DeviceIndex);
-        }
-        catch (const KttException& exception)
-        {
-            Logger::LogWarning(std::string("Failed to initialize power measurement, continuing without it: ") + exception.what());
-        }
-    }
-#endif
-#if defined(KTT_POWER_USAGE_IGCL)
-    if (vendor.find("Intel") != std::string::npos)
-    {
-        try
-        {
-            m_PowerManager = std::make_unique<IgclPowerManager>(*m_Context, m_DeviceIndex);
-        }
-        catch (const KttException& exception)
-        {
-            Logger::LogWarning(std::string("Failed to initialize power measurement, continuing without it: ") + exception.what());
-        }
-    }
-#endif
-
-    if (m_PowerManager != nullptr)
-    {
-        Logger::LogInfo("Power measurement initialized for vendor: " + vendor);
-    }
-    else
-    {
-        Logger::LogDebug("Power measurement unavailable for vendor: " + vendor + ", continuing without it");
-    }
-}
-#endif // KTT_POWER_USAGE_ROCM || KTT_POWER_USAGE_IGCL
 
 OpenClEngine::~OpenClEngine()
 {
@@ -229,7 +265,6 @@ void OpenClEngine::Sanitize(const QueueId queueId)
     OpenClCommandQueue& queue = *m_Queues[queueId];
     const cl_command_queue clQueue = queue.GetQueue();
     
-    // Fill buffer with zeros to flush L2 cache
     const cl_int pattern = 0;
     cl_int error = clEnqueueFillBuffer(clQueue, m_L2CacheBuffer, &pattern, sizeof(pattern), 0, m_L2CacheSize, 0, nullptr, nullptr);
     if (error != CL_SUCCESS)
@@ -273,7 +308,7 @@ ComputeActionId OpenClEngine::RunKernelAsync(const KernelComputeData& data, cons
     const auto& queue = *m_Queues[queueId];
     timer.Stop();
 
-#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_LEVEL_ZERO) || defined(KTT_POWER_USAGE_HWMON)
     if (powerMeasurementAllowed && m_PowerManager != nullptr)
     {
         m_PowerManager->StartCollection();
@@ -284,12 +319,15 @@ ComputeActionId OpenClEngine::RunKernelAsync(const KernelComputeData& data, cons
 
     auto action = kernel->Launch(queue, data.GetGlobalSize(), data.GetLocalSize());
 
-    // OpenCL does not support power measurement, but preciseParams can be used for stable timing
     if (preciseParams.has_value())
     {
         Timer preciseMeasurementTimer;
         preciseMeasurementTimer.Start();
         const auto& params = preciseParams.value();
+        bool powerActive = false;
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_LEVEL_ZERO) || defined(KTT_POWER_USAGE_HWMON)
+        powerActive = m_PowerManager != nullptr;
+#endif
         const auto result = MeasurementUtility::ExecuteWithStableTiming(
             [&]() -> Nanoseconds {
                 auto a = kernel->Launch(queue, data.GetGlobalSize(), data.GetLocalSize());
@@ -297,7 +335,8 @@ ComputeActionId OpenClEngine::RunKernelAsync(const KernelComputeData& data, cons
                 return a->GetDuration();
             },
             params,
-            "OpenCL");
+            "OpenCL",
+            powerActive);
 
         action->SetDurationFromMultirun(result.duration);
         action->SetDurationStdev(result.standardDeviation);
@@ -310,7 +349,7 @@ ComputeActionId OpenClEngine::RunKernelAsync(const KernelComputeData& data, cons
     action->SetComputeId(data.GetUniqueIdentifier());
     const auto id = action->GetId();
     m_ComputeActions[id] = std::move(action);
-#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_LEVEL_ZERO) || defined(KTT_POWER_USAGE_HWMON)
     if (powerMeasurementAllowed && m_PowerManager != nullptr)
     {
         m_PowerMeasuredActions.insert(id);
@@ -330,15 +369,46 @@ ComputationResult OpenClEngine::WaitForComputeAction(const ComputeActionId id)
     action.WaitForFinish();
     auto result = action.GenerateResult();
 
-#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_IGCL)
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_LEVEL_ZERO) || defined(KTT_POWER_USAGE_HWMON)
     if (m_PowerMeasuredActions.erase(id) != 0)
     {
         m_PowerManager->EndCollection();
-        result.SetPowerUsage(m_PowerManager->GetPowerUsage());
-        result.SetTemperature(m_PowerManager->GetTemperature());
-        result.SetSMFrequency(m_PowerManager->GetSMFrequency());
-        result.SetMemoryFrequency(m_PowerManager->GetMemoryFrequency());
-        result.SetFanSpeed(m_PowerManager->GetFanSpeed());
+
+        if (m_PowerManager->HasMeasurementWindow())
+        {
+            result.SetMeasurementWindow(m_PowerManager->GetMeasurementWindow());
+        }
+
+        if (m_PowerManager->HasPowerData())
+        {
+            result.SetPowerUsage(m_PowerManager->GetPowerUsage());
+        }
+
+        if (m_PowerManager->HasTemperatureData())
+        {
+            result.SetTemperature(m_PowerManager->GetTemperature());
+        }
+
+        if (m_PowerManager->HasSMFrequencyData())
+        {
+            result.SetSMFrequency(m_PowerManager->GetSMFrequency());
+        }
+
+        if (m_PowerManager->HasMemoryFrequencyData())
+        {
+            result.SetMemoryFrequency(m_PowerManager->GetMemoryFrequency());
+        }
+
+        if (m_PowerManager->HasFanSpeedData())
+        {
+            result.SetFanSpeed(m_PowerManager->GetFanSpeed());
+        }
+
+        if (const auto fanSpeedPercent = m_PowerManager->GetFanSpeedPercent(); fanSpeedPercent.has_value())
+        {
+            result.SetFanSpeedPercent(fanSpeedPercent.value());
+        }
+
         if (const auto energy = m_PowerManager->GetEnergyConsumption(); energy.has_value())
         {
             result.SetEnergyConsumption(*energy);
@@ -398,8 +468,6 @@ ComputationResult OpenClEngine::RunKernelWithProfiling([[maybe_unused]] const Ke
 
     timer.Stop();
 
-    // Note: OpenCL does not support power measurement, so powerParams is ignored
-    // The parameter is kept for interface consistency with other compute engines
     (void)powerParams;
     const auto actionId = RunKernelAsync(data, queueId);
     auto& action = *m_ComputeActions[actionId];
@@ -1050,6 +1118,53 @@ void OpenClEngine::FillProfilingData(const KernelComputeId& id, ComputationResul
 }
 
 #endif // KTT_PROFILING_GPA || KTT_PROFILING_GPA_LEGACY
+
+#if defined(KTT_POWER_USAGE_ROCM) || defined(KTT_POWER_USAGE_LEVEL_ZERO) || defined(KTT_POWER_USAGE_HWMON)
+PowerManagerFactory::VendorInfo OpenClEngine::DetectVendorInfo(const OpenClPlatform& platform) const
+{
+    PowerManagerFactory::VendorInfo info;
+    info.platform = platform.GetInfo().GetVendor();
+
+    const auto& devices = platform.GetDevices();
+    if (m_DeviceIndex < static_cast<DeviceIndex>(devices.size()))
+    {
+        const auto device = devices[static_cast<size_t>(m_DeviceIndex)].GetId();
+        info.identity.pciBdf = GetOpenClBdf(device);
+        info.identity.uuid = GetOpenClUuid(device);
+
+        const auto deviceVendorId = GetOpenClVendorId(device);
+        if (deviceVendorId != 0)
+        {
+            info.pciVendorId = deviceVendorId;
+            info.identity.pciVendorId = deviceVendorId;
+        }
+    }
+
+    const std::string vendor = platform.GetInfo().GetVendor();
+    if (vendor.find("AMD") != std::string::npos || vendor.find("Advanced Micro Devices") != std::string::npos)
+    {
+        info.platform = "AMD";
+        info.pciVendorId = 0x1002;
+    }
+    else if (vendor.find("Intel") != std::string::npos)
+    {
+        info.platform = "Intel";
+        info.pciVendorId = 0x8086;
+    }
+    else if (vendor.find("NVIDIA") != std::string::npos)
+    {
+        info.platform = "NVIDIA";
+        info.pciVendorId = 0x10DE;
+    }
+
+    info.identity.pciVendorId = info.pciVendorId;
+    info.identity.pciDeviceId = info.pciDeviceId;
+    info.isApu = false;
+    info.isDiscreteGpu = true;
+
+    return info;
+}
+#endif // KTT_POWER_USAGE_ROCM || KTT_POWER_USAGE_LEVEL_ZERO || KTT_POWER_USAGE_HWMON
 
 } // namespace ktt
 

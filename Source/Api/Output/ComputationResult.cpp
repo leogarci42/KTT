@@ -33,11 +33,13 @@ ComputationResult::ComputationResult(const ComputationResult& other) :
     m_ProfilingOverhead(other.m_ProfilingOverhead),
     m_PreciseMeasurementOverhead(other.m_PreciseMeasurementOverhead),
     m_PowerUsage(other.m_PowerUsage),
+    m_MeasurementWindow(other.m_MeasurementWindow),
     m_EnergyConsumption(other.m_EnergyConsumption),
     m_Temperature(other.m_Temperature),
     m_SMFrequency(other.m_SMFrequency),
     m_MemFrequency(other.m_MemFrequency),
     m_FanSpeed(other.m_FanSpeed),
+    m_FanSpeedPercent(other.m_FanSpeedPercent),
     m_DurationStdev(other.m_DurationStdev)
 {
     if (other.HasCompilationData())
@@ -74,7 +76,34 @@ ComputationResult::ComputationResult(const ComputationResult& other) :
     {
         m_FanSpeed = other.GetFanSpeed();
     }
+
+    if (other.HasFanSpeedPercentData())
+    {
+        m_FanSpeedPercent = other.GetFanSpeedPercent();
+    }
 }
+
+ComputationResult::ComputationResult(ComputationResult&& other) noexcept :
+    m_KernelFunction(std::move(other.m_KernelFunction)),
+    m_GlobalSize(other.m_GlobalSize),
+    m_LocalSize(other.m_LocalSize),
+    m_Duration(other.m_Duration),
+    m_Overhead(other.m_Overhead),
+    m_CompilationOverhead(other.m_CompilationOverhead),
+    m_ProfilingOverhead(other.m_ProfilingOverhead),
+    m_PreciseMeasurementOverhead(other.m_PreciseMeasurementOverhead),
+    m_CompilationData(std::move(other.m_CompilationData)),
+    m_ProfilingData(std::move(other.m_ProfilingData)),
+    m_PowerUsage(other.m_PowerUsage),
+    m_MeasurementWindow(other.m_MeasurementWindow),
+    m_EnergyConsumption(other.m_EnergyConsumption),
+    m_Temperature(other.m_Temperature),
+    m_SMFrequency(other.m_SMFrequency),
+    m_MemFrequency(other.m_MemFrequency),
+    m_FanSpeed(other.m_FanSpeed),
+    m_FanSpeedPercent(other.m_FanSpeedPercent),
+    m_DurationStdev(other.m_DurationStdev)
+{}
 
 void ComputationResult::SetDurationData(const Nanoseconds duration, const Nanoseconds overhead, const Nanoseconds compilationOverhead, const Nanoseconds profilingOverhead, const Nanoseconds preciseMeasurementOverhead)
 {
@@ -106,6 +135,18 @@ void ComputationResult::SetPowerUsage(const uint32_t powerUsage)
     m_PowerUsage = powerUsage;
 }
 
+void ComputationResult::SetMeasurementWindow(const Nanoseconds measurementWindow)
+{
+    if (measurementWindow > 0)
+    {
+        m_MeasurementWindow = measurementWindow;
+    }
+    else
+    {
+        m_MeasurementWindow.reset();
+    }
+}
+
 void ComputationResult::SetEnergyConsumption(const double energy)
 {
     m_EnergyConsumption = energy;
@@ -129,6 +170,11 @@ void ComputationResult::SetMemoryFrequency(const uint32_t frequency)
 void ComputationResult::SetFanSpeed(const int32_t fanSpeed)
 {
     m_FanSpeed = fanSpeed;
+}
+
+void ComputationResult::SetFanSpeedPercent(const double fanSpeedPercent)
+{
+    m_FanSpeedPercent = fanSpeedPercent;
 }
 
 void ComputationResult::SetDurationStdev(const double durationStdev)
@@ -174,6 +220,21 @@ Nanoseconds ComputationResult::GetProfilingOverhead() const
 Nanoseconds ComputationResult::GetPreciseMeasurementOverhead() const
 {
     return m_PreciseMeasurementOverhead;
+}
+
+bool ComputationResult::HasMeasurementWindow() const
+{
+    return m_MeasurementWindow.has_value() && m_MeasurementWindow.value() > 0;
+}
+
+Nanoseconds ComputationResult::GetMeasurementWindow() const
+{
+    if (!HasMeasurementWindow())
+    {
+        throw KttException("Measurement window can only be retrieved after prior check that it exists");
+    }
+
+    return m_MeasurementWindow.value();
 }
 
 bool ComputationResult::HasCompilationData() const
@@ -246,6 +307,11 @@ bool ComputationResult::HasFanSpeedData() const
     return m_FanSpeed.has_value();
 }
 
+bool ComputationResult::HasFanSpeedPercentData() const
+{
+    return m_FanSpeedPercent.has_value();
+}
+
 bool ComputationResult::HasDurationStdevData() const
 {
     return m_DurationStdev.has_value();
@@ -293,13 +359,18 @@ uint32_t ComputationResult::GetMemoryFrequency() const
 
 double ComputationResult::GetEnergyConsumption() const
 {
+    return GetEnergyConsumption(HasMeasurementWindow() ? GetMeasurementWindow() : GetDuration());
+}
+
+double ComputationResult::GetEnergyConsumption(const Nanoseconds totalDuration) const
+{
     if (HasEnergyData())
     {
         return m_EnergyConsumption.value();
     }
 
     const double powerUsageWatts = static_cast<double>(GetPowerUsage()) / 1'000.0;
-    const double durationSeconds = static_cast<double>(GetDuration()) / 1'000'000'000.0;
+    const double durationSeconds = static_cast<double>(totalDuration) / 1'000'000'000.0;
     return powerUsageWatts * durationSeconds;
 }
 
@@ -311,6 +382,16 @@ int32_t ComputationResult::GetFanSpeed() const
     }
 
     return m_FanSpeed.value();
+}
+
+double ComputationResult::GetFanSpeedPercent() const
+{
+    if (!HasFanSpeedPercentData())
+    {
+        throw KttException("Fan speed percentage can only be retrieved after prior check that it exists");
+    }
+
+    return m_FanSpeedPercent.value();
 }
 
 double ComputationResult::GetDurationStdev() const
@@ -339,11 +420,13 @@ ComputationResult& ComputationResult::operator=(const ComputationResult& other)
     m_GlobalSize = other.m_GlobalSize;
     m_LocalSize = other.m_LocalSize;
     m_PowerUsage = other.m_PowerUsage;
+    m_MeasurementWindow = other.m_MeasurementWindow;
     m_EnergyConsumption = other.m_EnergyConsumption;
     m_Temperature = other.m_Temperature;
     m_SMFrequency = other.m_SMFrequency;
     m_MemFrequency = other.m_MemFrequency;
     m_FanSpeed = other.m_FanSpeed;
+    m_FanSpeedPercent = other.m_FanSpeedPercent;
     m_DurationStdev = other.m_DurationStdev;
 
     if (other.HasCompilationData())
@@ -363,6 +446,36 @@ ComputationResult& ComputationResult::operator=(const ComputationResult& other)
     {
         m_ProfilingData.reset();
     }
+
+    return *this;
+}
+
+ComputationResult& ComputationResult::operator=(ComputationResult&& other) noexcept
+{
+    if (this == &other)
+    {
+        return *this;
+    }
+
+    m_KernelFunction = std::move(other.m_KernelFunction);
+    m_Duration = other.m_Duration;
+    m_Overhead = other.m_Overhead;
+    m_CompilationOverhead = other.m_CompilationOverhead;
+    m_ProfilingOverhead = other.m_ProfilingOverhead;
+    m_PreciseMeasurementOverhead = other.m_PreciseMeasurementOverhead;
+    m_GlobalSize = other.m_GlobalSize;
+    m_LocalSize = other.m_LocalSize;
+    m_PowerUsage = other.m_PowerUsage;
+    m_MeasurementWindow = other.m_MeasurementWindow;
+    m_EnergyConsumption = other.m_EnergyConsumption;
+    m_Temperature = other.m_Temperature;
+    m_SMFrequency = other.m_SMFrequency;
+    m_MemFrequency = other.m_MemFrequency;
+    m_FanSpeed = other.m_FanSpeed;
+    m_FanSpeedPercent = other.m_FanSpeedPercent;
+    m_DurationStdev = other.m_DurationStdev;
+    m_CompilationData = std::move(other.m_CompilationData);
+    m_ProfilingData = std::move(other.m_ProfilingData);
 
     return *this;
 }

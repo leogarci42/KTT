@@ -405,6 +405,9 @@ void KernelResult::TransferPowerData(const KernelResult& previousResult)
     }
     const size_t count = std::min(m_Results.size(), prevSize);
     for (size_t i = 0; i < count; i++) {
+        if (previousResult.GetResults()[i].HasMeasurementWindow())
+            m_Results[i].SetMeasurementWindow(
+                previousResult.GetResults()[i].GetMeasurementWindow());
         if (previousResult.GetResults()[i].HasPowerData())
             m_Results[i].SetPowerUsage(
                 previousResult.GetResults()[i].GetPowerUsage());
@@ -423,6 +426,9 @@ void KernelResult::TransferPowerData(const KernelResult& previousResult)
         if (previousResult.GetResults()[i].HasFanSpeedData())
             m_Results[i].SetFanSpeed(
                 previousResult.GetResults()[i].GetFanSpeed());
+        if (previousResult.GetResults()[i].HasFanSpeedPercentData())
+            m_Results[i].SetFanSpeedPercent(
+                previousResult.GetResults()[i].GetFanSpeedPercent());
     }
 }
 

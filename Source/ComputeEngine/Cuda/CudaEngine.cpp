@@ -11,6 +11,7 @@
 #include <ComputeEngine/Cuda/CudaDevice.h>
 #include <ComputeEngine/Cuda/CudaEngine.h>
 #include <ComputeEngine/Cuda/CudaUtility.h>
+#include <ComputeEngine/Power/PowerManagerFactory.h>
 #include <Utility/ErrorHandling/Assert.h>
 #include <Utility/Logger/Logger.h>
 #include <Utility/Timer/Timer.h>
@@ -25,7 +26,6 @@
 #endif // KTT_PROFILING_CUPTI
 
 #ifdef KTT_POWER_USAGE_NVML
-#include <ComputeEngine/PowerMeasurement/Nvml/NvmlPowerManager.h>
 #include <ComputeEngine/PowerMeasurement/Nvml/NvmlPowerSubscription.h>
 #endif // KTT_POWER_USAGE_NVML
 
@@ -85,14 +85,22 @@ CudaEngine::CudaEngine(const DeviceIndex deviceIndex, const uint32_t queueCount)
 #endif // KTT_PROFILING_CUPTI
 
 #if defined(KTT_POWER_USAGE_NVML)
-    try
-    {
-        m_PowerManager = std::make_unique<NvmlPowerManager>(*m_Context, m_DeviceIndex);
-    }
-    catch (const KttException& exception)
-    {
-        Logger::LogWarning(std::string("Failed to initialize power measurement, continuing without it: ") + exception.what());
-    }
+    PowerManagerFactory::VendorInfo vendorInfo;
+    vendorInfo.pciVendorId = 0x10DE; // NVIDIA
+    vendorInfo.pciDeviceId = 0;
+    vendorInfo.platform = "NVIDIA";
+    vendorInfo.isApu = false;
+    vendorInfo.isDiscreteGpu = true;
+    vendorInfo.vendorString = "NVIDIA";
+
+    m_PowerManager = PowerManagerFactory::Create(
+        PowerManagerFactory::Backend::Nvml,
+        vendorInfo,
+        m_Context.get(),
+        m_DeviceIndex,
+        100,  // default sampling frequency
+        {PowerManagerFactory::Backend::Nvml}
+    );
 #endif // KTT_POWER_USAGE_NVML
 }
 
@@ -150,14 +158,22 @@ CudaEngine::CudaEngine(const ComputeApiInitializer& initializer, std::vector<Que
 #endif // KTT_PROFILING_CUPTI
 
 #if defined(KTT_POWER_USAGE_NVML)
-    try
-    {
-        m_PowerManager = std::make_unique<NvmlPowerManager>(*m_Context, m_DeviceIndex);
-    }
-    catch (const KttException& exception)
-    {
-        Logger::LogWarning(std::string("Failed to initialize power measurement, continuing without it: ") + exception.what());
-    }
+    PowerManagerFactory::VendorInfo vendorInfo;
+    vendorInfo.pciVendorId = 0x10DE; // NVIDIA
+    vendorInfo.pciDeviceId = 0;
+    vendorInfo.platform = "NVIDIA";
+    vendorInfo.isApu = false;
+    vendorInfo.isDiscreteGpu = true;
+    vendorInfo.vendorString = "NVIDIA";
+
+    m_PowerManager = PowerManagerFactory::Create(
+        PowerManagerFactory::Backend::Nvml,
+        vendorInfo,
+        m_Context.get(),
+        m_DeviceIndex,
+        100,  // default sampling frequency
+        {PowerManagerFactory::Backend::Nvml}
+    );
 #endif // KTT_POWER_USAGE_NVML
 }
 
@@ -240,6 +256,12 @@ ComputeActionId CudaEngine::RunKernelAsync(const KernelComputeData& data, const 
     std::vector<uint32_t> sumMemFreq;
     std::vector<int32_t> sumFanSpeed;
     std::vector<double> energySamples;
+    sumPwr.reserve(256);
+    sumTemp.reserve(256);
+    sumSMFreq.reserve(256);
+    sumMemFreq.reserve(256);
+    sumFanSpeed.reserve(256);
+    energySamples.reserve(256);
     const bool measurePower = powerMeasurementAllowed && m_PowerManager != nullptr;
     if (measurePower) {
         subscription = std::make_unique<NvmlPowerSubscription>(*m_PowerManager);
@@ -261,6 +283,7 @@ ComputeActionId CudaEngine::RunKernelAsync(const KernelComputeData& data, const 
     {
         action->WaitForFinish();
         std::vector<ktt::Nanoseconds> durationSamples;
+        durationSamples.reserve(256);
         durationSamples.push_back(action->GetDuration());
         consideredIters = 0;
         unsigned long long execs = 1;
@@ -296,12 +319,14 @@ ComputeActionId CudaEngine::RunKernelAsync(const KernelComputeData& data, const 
             // decide whether loop or stop
             // While we haven't reached minTime OR we have fewer than 2 considered iterations,
             // we increment consideredIters and continue looping
-            if ((pwrTimer.GetCheckpointTime() < (unsigned long)params.minTimeMs * (unsigned long)1000000) || (consideredIters < 2)) {
+            const auto minTimeNs = static_cast<uint64_t>(params.minTimeMs) * 1000000ULL;
+            const auto maxTimeNs = static_cast<uint64_t>(params.maxTimeMs) * 1000000ULL;
+            if ((pwrTimer.GetCheckpointTime() < minTimeNs) || (consideredIters < 2)) {
                 consideredIters++;
             }
             else {
                 // the smallest amount of time already passed, check whether we are over the maximal budget
-                if (pwrTimer.GetCheckpointTime() > (unsigned long)params.maxTimeMs * (unsigned long)1000000) {
+                if (pwrTimer.GetCheckpointTime() > maxTimeNs) {
                     Logger::LogWarning("The power measuring budget has been exhausted without reaching target precision.");
                     looping = false;
                 }

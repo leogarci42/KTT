@@ -8,6 +8,7 @@
 #include <Api/KttException.h>
 #include <Api/Objective/ObjectiveFactory.h>
 #include <Api/Objective/ObjectiveType.h>
+#include <Api/Objective/Pareto.h>
 #include <Api/Objective/TuningObjective.h>
 #include <Api/Output/ComputationResult.h>
 #include <Api/Output/KernelResult.h>
@@ -21,6 +22,7 @@
 #include <KernelArgument/KernelArgumentManager.h>
 #include <Output/JsonConverters.h>
 #include <Tuner.h>
+#include <TunerCore.h>
 #include <TuningRunner/ConfigurationData.h>
 
 namespace
@@ -336,7 +338,7 @@ TEST_CASE("Best-configuration selection through ConfigurationData", "[Objective]
         REQUIRE(data.GetBestConfiguration().GetString() == ConfigFor(0).GetString());
     }
 
-    SECTION("Missing energy data fails closed")
+    SECTION("Missing energy data forwards infinity instead of aborting tuning")
     {
         ktt::DeterministicSearcher searcher;
         SingleParameterKernelFixture fixture;
@@ -348,8 +350,145 @@ TEST_CASE("Best-configuration selection through ConfigurationData", "[Objective]
         bare.SetDurationData(500, 0, 0);
         ktt::KernelResult noEnergy("kernel", ConfigFor(0), {bare}, "timestamp");
 
-        REQUIRE_THROWS_AS(data.CalculateNextConfiguration(noEnergy), ktt::KttException);
+        // Hybrid handling: no throw, no best yet, search continues with inf penalty.
+        bool continued = false;
+        REQUIRE_NOTHROW(continued = data.CalculateNextConfiguration(noEnergy));
         REQUIRE(!data.HasBestConfiguration());
+        REQUIRE(!noEnergy.HasObjectiveMetadata());
+
+        // Direct objective use stays fail-closed.
+        REQUIRE(!objective.CanEvaluate(noEnergy));
+        REQUIRE_THROWS_AS(objective.Evaluate(noEnergy), ktt::KttException);
+
+        // A later measurable result still becomes best; suppress unused-result warning.
+        (void)continued;
+        auto valid = MakeConfiguredResult(1, 500, 2.0);
+        REQUIRE_NOTHROW(data.CalculateNextConfiguration(valid));
+        REQUIRE(data.HasBestConfiguration());
+        REQUIRE(data.GetBestConfiguration().GetString() == ConfigFor(1).GetString());
+    }
+
+    SECTION("Zero-weighted references are not required")
+    {
+        REQUIRE_NOTHROW(ktt::WeightedEnergyPerformanceObjective(1.0, 0.0, 1000.0, -5.0));
+        REQUIRE_NOTHROW(ktt::WeightedEnergyPerformanceObjective(0.0, 1.0, -5.0, 1.0));
+
+        ktt::WeightedEnergyPerformanceObjective performanceOnly(1.0, 0.0, 1000.0, -1.0);
+        const auto result = MakeResultWithEnergy(500, 1.0);
+        REQUIRE(performanceOnly.CanEvaluate(result));
+        REQUIRE(performanceOnly.Evaluate(result) == Approx(0.5));
+    }
+}
+
+TEST_CASE("Objective-aware best-result selection", "[Objective]")
+{
+    const auto cool = MakeResultWithEnergy(800, 0.5);
+    const auto fast = MakeResultWithEnergy(500, 2.0);
+    const std::vector<ktt::KernelResult> results{cool, fast};
+
+    SECTION("Duration ranking selects the fastest result")
+    {
+        ktt::DurationObjective duration;
+        const auto best = ktt::TunerCore::SelectBestResult(results, duration);
+        REQUIRE(best.GetTotalDuration() == fast.GetTotalDuration());
+    }
+
+    SECTION("Energy-only ranking flips the winner")
+    {
+        ktt::WeightedEnergyPerformanceObjective energyOnly(0.0, 1.0, 1000.0, 1.0);
+        const auto best = ktt::TunerCore::SelectBestResult(results, energyOnly);
+        REQUIRE(best.GetTotalDuration() == cool.GetTotalDuration());
+    }
+
+    SECTION("Stored metadata is reused to avoid re-evaluation drift")
+    {
+        ktt::WeightedEnergyPerformanceObjective objective(0.5, 0.5, 1000.0, 2.0);
+        ktt::KernelResult scored = fast;
+        scored.SetObjectiveMetadata(objective.CreateMetadata(0.123));
+        const std::vector<ktt::KernelResult> scoredResults{scored, cool};
+
+        const auto best = ktt::TunerCore::SelectBestResult(scoredResults, objective);
+        REQUIRE(best.GetObjectiveMetadata().score == Approx(0.123));
+    }
+
+    SECTION("Empty or unevaluable input throws")
+    {
+        ktt::DurationObjective duration;
+        const std::vector<ktt::KernelResult> empty;
+        REQUIRE_THROWS_AS(ktt::TunerCore::SelectBestResult(empty, duration), ktt::KttException);
+
+        ktt::ComputationResult bare("vectorAddition");
+        bare.SetDurationData(500, 0, 0);
+        const ktt::KernelResult noEnergy("kernel", ktt::KernelConfiguration(), {bare}, "timestamp");
+        ktt::WeightedEnergyPerformanceObjective energy(0.5, 0.5, 1000.0, 1.0);
+        REQUIRE_THROWS_AS(ktt::TunerCore::SelectBestResult({noEnergy}, energy), ktt::KttException);
+    }
+}
+
+TEST_CASE("Pareto frontier extraction", "[Objective][Pareto]")
+{
+    auto makeComputation = [](const ktt::Nanoseconds duration, const double energy)
+    {
+        ktt::ComputationResult computation("vectorAddition");
+        computation.SetDurationData(duration, 0, 0);
+        computation.SetSizeData(ktt::DimensionVector(1024), ktt::DimensionVector(32));
+        computation.SetEnergyConsumption(energy);
+        return computation;
+    };
+
+    SECTION("Dominance is strict and irreflexive")
+    {
+        REQUIRE(ktt::ParetoDominates(500.0, 1.0, 800.0, 2.0));
+        REQUIRE_FALSE(ktt::ParetoDominates(500.0, 1.0, 500.0, 1.0));
+        REQUIRE_FALSE(ktt::ParetoDominates(800.0, 0.5, 500.0, 2.0));
+        REQUIRE_FALSE(ktt::ParetoDominates(500.0, 2.0, 800.0, 0.5));
+    }
+
+    SECTION("Non-dominated set keeps concave points scalarization would drop")
+    {
+        const std::vector<ktt::ComputationResult> inputs{
+            makeComputation(500, 2.0),
+            makeComputation(800, 0.5),
+            makeComputation(600, 1.0),
+            makeComputation(900, 0.6),
+            makeComputation(500, 2.5),
+        };
+
+        const auto frontier = ktt::ExtractParetoFrontier(inputs);
+        REQUIRE(frontier.size() == 3);
+        // Sorted ascending by duration: 500/2.0, 600/1.0, 800/0.5.
+        REQUIRE(frontier[0].energy == Approx(2.0));
+        REQUIRE(frontier[1].energy == Approx(1.0));
+        REQUIRE(frontier[2].energy == Approx(0.5));
+        REQUIRE(frontier[0].index == 0);
+        REQUIRE(frontier[1].index == 2);
+        REQUIRE(frontier[2].index == 1);
+    }
+
+    SECTION("Missing or non-finite data is excluded")
+    {
+        ktt::ComputationResult bare("vectorAddition");
+        bare.SetDurationData(100, 0, 0);
+
+        const std::vector<ktt::ComputationResult> inputs{bare, makeComputation(500, 1.0)};
+        const auto frontier = ktt::ExtractParetoFrontier(inputs);
+        REQUIRE(frontier.size() == 1);
+        REQUIRE(frontier.front().index == 1);
+
+        REQUIRE(ktt::ExtractParetoFrontier({}).empty());
+    }
+
+    SECTION("Kernel-result overload agrees with computation overload")
+    {
+        const auto cool = MakeResultWithEnergy(800, 0.5);
+        const auto fast = MakeResultWithEnergy(500, 2.0);
+        const auto mid = MakeResultWithEnergy(600, 1.0);
+        const std::vector<ktt::KernelResult> results{cool, fast, mid};
+
+        const auto frontier = ktt::ExtractParetoFrontierFromKernelResults(results);
+        REQUIRE(frontier.size() == 3);
+        REQUIRE(frontier[0].energy == Approx(2.0));
+        REQUIRE(frontier[2].energy == Approx(0.5));
     }
 }
 

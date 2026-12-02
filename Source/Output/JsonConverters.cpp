@@ -275,6 +275,11 @@ void to_json(json& j, const ComputationResult& result)
         {"LocalSize", result.GetLocalSize()}
     };
 
+    if (result.HasMeasurementWindow())
+    {
+        j["MeasurementWindow"] = time.ConvertFromNanosecondsDouble(result.GetMeasurementWindow());
+    }
+
     if (result.HasCompilationData())
     {
         j["CompilationData"] = result.GetCompilationData();
@@ -313,6 +318,11 @@ void to_json(json& j, const ComputationResult& result)
     if (result.HasFanSpeedData())
     {
         j["FanSpeed"] = result.GetFanSpeed();
+    }
+
+    if (result.HasFanSpeedPercentData())
+    {
+        j["FanSpeedPercent"] = result.GetFanSpeedPercent();
     }
 
     if (result.HasDurationStdevData())
@@ -369,6 +379,13 @@ void from_json(const json& j, ComputationResult& result)
         result.SetProfilingData(std::move(uniqueData));
     }
 
+    if (j.contains("MeasurementWindow"))
+    {
+        double measurementWindow;
+        j.at("MeasurementWindow").get_to(measurementWindow);
+        result.SetMeasurementWindow(time.ConvertToNanosecondsDouble(measurementWindow));
+    }
+
     if (j.contains("PowerUsage"))
     {
         uint32_t powerUsage;
@@ -409,6 +426,13 @@ void from_json(const json& j, ComputationResult& result)
         int32_t fanSpeed;
         j.at("FanSpeed").get_to(fanSpeed);
         result.SetFanSpeed(fanSpeed);
+    }
+
+    if (j.contains("FanSpeedPercent"))
+    {
+        double fanSpeedPercent;
+        j.at("FanSpeedPercent").get_to(fanSpeedPercent);
+        result.SetFanSpeedPercent(fanSpeedPercent);
     }
 
     if (j.contains("DurationStdev"))

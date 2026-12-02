@@ -4,9 +4,10 @@
 #pragma once
 
 #include <cstddef>
-#include <map>
+#include <limits>
 #include <random>
 #include <set>
+#include <vector>
 
 #include <Api/Searcher/Searcher.h>
 #include <KttPlatform.h>
@@ -40,6 +41,40 @@ public:
     bool CalculateNextConfiguration(const KernelResult& previousResult, double objectiveValue) override;
     KernelConfiguration GetCurrentConfiguration() const override;
 
+    size_t GetMaximumDifferences() const
+    {
+        return m_MaximumDifferences;
+    }
+
+    void SetMaximumDifferences(const size_t differences)
+    {
+        m_MaximumDifferences = differences;
+    }
+
+    size_t GetBootIterations() const
+    {
+        return m_BootIterations;
+    }
+
+    void SetBootIterations(const size_t iterations)
+    {
+        m_BootIterations = iterations;
+    }
+
+    double GetEscapeProbability() const
+    {
+        return m_EscapeProbability;
+    }
+
+    void SetEscapeProbability(const double probability)
+    {
+        m_EscapeProbability = probability;
+    }
+
+    static constexpr size_t DefaultMaximumDifferences = 2;
+    static constexpr size_t DefaultBootIterations = 10;
+    static constexpr double DefaultEscapeProbability = 0.02;
+
 private:
     uint64_t m_Index;
     size_t m_VisitedStatesCount;
@@ -47,17 +82,18 @@ private:
     size_t m_CurrentState;
     size_t m_Boot;
     double m_BestScore;
+    double m_LastObjectiveValue;
 
     KernelConfiguration m_Start;
-    std::map<size_t, double> m_Scores;
+    std::vector<double> m_Scores;
 
-    std::default_random_engine m_Generator;
+    std::mt19937_64 m_Generator;
     std::uniform_int_distribution<size_t> m_IntDistribution;
     std::uniform_real_distribution<double> m_ProbabilityDistribution;
 
-    inline static size_t m_MaximumDifferences = 2;
-    inline static size_t m_BootIterations = 10;
-    inline static double m_EscapeProbability = 0.02;
+    size_t m_MaximumDifferences = DefaultMaximumDifferences;
+    size_t m_BootIterations = DefaultBootIterations;
+    double m_EscapeProbability = DefaultEscapeProbability;
 };
 
 } // namespace ktt

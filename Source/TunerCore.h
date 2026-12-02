@@ -108,6 +108,8 @@ public:
     std::string GetKernelSource(const KernelId id, const KernelConfiguration& configuration) const;
     std::string GetKernelDefinitionSource(const KernelDefinitionId id, const KernelConfiguration& configuration) const;
     KernelResult GetBestResult(const std::vector<KernelResult>& results) const;
+    KernelResult GetBestResult(const std::vector<KernelResult>& results, const TuningObjective& objective) const;
+    static KernelResult SelectBestResult(const std::vector<KernelResult>& results, const TuningObjective& objective);
 
     // Result printing
     static void SetTimeUnit(const TimeUnit unit);

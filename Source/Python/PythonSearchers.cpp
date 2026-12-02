@@ -70,7 +70,13 @@ void InitializePythonSearchers(py::module_& module)
         .def(py::init<>());
 
     py::class_<ktt::McmcSearcher, ktt::Searcher, py::smart_holder>(module, "McmcSearcher")
-        .def(py::init<const ktt::KernelConfiguration&>(), py::arg("start") = ktt::KernelConfiguration());
+        .def(py::init<const ktt::KernelConfiguration&>(), py::arg("start") = ktt::KernelConfiguration())
+        .def("GetMaximumDifferences", &ktt::McmcSearcher::GetMaximumDifferences)
+        .def("SetMaximumDifferences", &ktt::McmcSearcher::SetMaximumDifferences)
+        .def("GetBootIterations", &ktt::McmcSearcher::GetBootIterations)
+        .def("SetBootIterations", &ktt::McmcSearcher::SetBootIterations)
+        .def("GetEscapeProbability", &ktt::McmcSearcher::GetEscapeProbability)
+        .def("SetEscapeProbability", &ktt::McmcSearcher::SetEscapeProbability);
 
     py::class_<ktt::RandomSearcher, ktt::Searcher, py::smart_holder>(module, "RandomSearcher")
         .def(py::init<>());

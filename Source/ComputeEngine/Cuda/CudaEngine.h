@@ -18,6 +18,9 @@
 #include <ComputeEngine/ComputeEngine.h>
 #include <ComputeEngine/EngineConfiguration.h>
 #include <ComputeEngine/Power/EnergyTracker.h>
+#ifdef KTT_POWER_USAGE_NVML
+#include <ComputeEngine/Power/PowerManagerFactory.h>
+#endif // KTT_POWER_USAGE_NVML
 #include <Utility/IdGenerator.h>
 #include <Utility/LruCache.h>
 
